@@ -1,2 +1,5 @@
-export const SITE_DOCS_URL = 'https://metapi.cita777.me';
-export const SITE_GITHUB_URL = 'https://github.com/cita-777';
+import { BRAND_CONFIG } from '../brand/config.js';
+
+export const SITE_DOCS_URL = BRAND_CONFIG.links.documentation;
+export const SITE_GITHUB_URL = BRAND_CONFIG.links.repository;
+export const SITE_ORGANIZATION_URL = BRAND_CONFIG.links.organization;

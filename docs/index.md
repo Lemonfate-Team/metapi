@@ -2,12 +2,12 @@
 layout: home
 
 hero:
-  name: "Metapi 文档中心"
-  text: "中转站的中转站"
-  tagline: "将分散的 AI 中转站聚合为一个统一网关"
+  name: "Lemonfate 中转站文档"
+  text: "一个入口，连接所有 AI 能力"
+  tagline: "由 Lemonfate（柠缘）维护的 Metapi v1.4.0 品牌构建"
   image:
     src: /logos/logo-full.png
-    alt: Metapi
+    alt: Lemonfate 中转站
   actions:
     - theme: brand
       text: 10 分钟快速上手

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { zhToEnSupplemental } from './i18n.supplement.js';
+import { BRAND_CONFIG, brandText } from '../brand/config.js';
 
 export type Language = 'zh' | 'en';
 
@@ -365,6 +366,10 @@ let runtimeLanguage: Language = 'zh';
 export function translateText(text: string, language: Language): string {
   if (language === 'zh') return text;
   if (!text) return text;
+  if (text === BRAND_CONFIG.names.short.zh) return brandText('en').shortName;
+  if (text === BRAND_CONFIG.names.full.zh) return brandText('en').fullName;
+  if (text === BRAND_CONFIG.taglines.functional.zh) return brandText('en').functionalTagline;
+  if (text === BRAND_CONFIG.taglines.organization.zh) return brandText('en').organizationTagline;
   if (!HAS_HAN_RE.test(text)) return zhToEn[text] ?? text;
   const exact = zhToEn[text];
   if (exact) return exact;

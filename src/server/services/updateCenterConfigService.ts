@@ -29,40 +29,17 @@ export function getDefaultUpdateCenterConfig(): UpdateCenterConfig {
   };
 }
 
-function asRecord(input: unknown): Record<string, unknown> {
-  return input && typeof input === 'object' && !Array.isArray(input)
-    ? input as Record<string, unknown>
-    : {};
-}
-
-function normalizeBoolean(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
-}
-
-/**
- * Normalize only the public v2 shape.  Unknown legacy deployment fields are
- * intentionally ignored so they cannot accidentally re-enable removed deployment behavior.
- */
-export function normalizeUpdateCenterConfig(input: unknown): UpdateCenterConfig {
-  const defaults = getDefaultUpdateCenterConfig();
-  const record = asRecord(input);
-  return {
-    enabled: normalizeBoolean(record.enabled, defaults.enabled),
-    channel: record.channel === 'development' ? 'development' : 'stable',
-    autoCheck: normalizeBoolean(record.autoCheck, defaults.autoCheck),
-  };
-}
-
-function migrateLegacyConfig(input: unknown): UpdateCenterConfig {
-  const defaults = getDefaultUpdateCenterConfig();
-  const record = asRecord(input);
-  // Keep the user's release-check preference, but never inherit enabled=true
-  // from the removed external deployment path.
+/** Brand builds always resolve to a disabled, read-only update center. */
+export function normalizeUpdateCenterConfig(_input: unknown): UpdateCenterConfig {
   return {
     enabled: false,
-    channel: record.channel === 'development' ? 'development' : 'stable',
-    autoCheck: normalizeBoolean(record.githubReleasesEnabled, defaults.autoCheck),
+    channel: 'stable',
+    autoCheck: false,
   };
+}
+
+function migrateLegacyConfig(_input: unknown): UpdateCenterConfig {
+  return getDefaultUpdateCenterConfig();
 }
 
 async function readSetting(key: string): Promise<unknown | null> {

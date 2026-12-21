@@ -1,0 +1,181 @@
+name: Lemonfate Brand Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'lemonfate/brand-v1.4.0-r1'
+    tags:
+      - 'brand-v*'
+  pull_request:
+    branches:
+      - 'lemonfate/brand-v1.4.0-r1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lemonfate-brand-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '25'
+  DOCKER_IMAGE: maocat823/lemonfate-metapi
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  validate:
+    name: Validate brand source
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Verify generated brand assets
+        run: npm run brand:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        env:
+          DB_PARITY_SKIP_LIVE_SCHEMA: 'true'
+        run: npm test
+
+      - name: Build web and server
+        run: npm run build:web && npm run build:server
+
+  test-image:
+    name: Build amd64 test image artifact
+    needs: validate
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build amd64 OCI archive
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          tags: maocat823/lemonfate-metapi:brand-test
+          outputs: type=oci,dest=lemonfate-metapi-brand.tar
+          labels: |
+            org.opencontainers.image.source=https://github.com/Lemonfate-Team/metapi
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=1.4.0
+            org.opencontainers.image.licenses=MIT
+            io.lemonfate.brand-build=brand-v1.4.0-r1
+          cache-from: type=gha,scope=lemonfate-brand-amd64
+          cache-to: type=gha,mode=max,scope=lemonfate-brand-amd64
+
+      - name: Smoke test the brand image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lemonfate-smoke/data /tmp/lemonfate-smoke/runtime
+          docker load -i lemonfate-metapi-brand.tar
+          image='maocat823/lemonfate-metapi:brand-test'
+          docker image inspect "$image" >/dev/null
+          sudo chown -R 1000:1000 /tmp/lemonfate-smoke
+          container="$(docker run -d --name lemonfate-smoke \
+            -p 127.0.0.1:4001:4000 \
+            -e AUTH_TOKEN=brand-smoke-token \
+            -e PROXY_TOKEN=brand-smoke-proxy-token \
+            -e UPDATE_CENTER_RUNTIME_PERSISTENT=true \
+            -v /tmp/lemonfate-smoke/data:/app/data \
+            -v /tmp/lemonfate-smoke/runtime:/app/runtime \
+            "$image")"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4001/healthz | grep -q '"version":"1.4.0"'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != 'true' ]]; then
+            docker logs "$container" || true
+            exit 1
+          fi
+          test "$(curl -sS -o /tmp/brand-readonly.json -w '%{http_code}' -X POST http://127.0.0.1:4001/api/update-center/check)" = '401'
+          curl -fsS http://127.0.0.1:4001/ | grep -q 'Lemonfate（柠缘）中转站'
+          curl -fsS http://127.0.0.1:4001/logo.png -o /tmp/logo.png
+          test "$(sha256sum /tmp/logo.png | cut -d' ' -f1)" = '05360e96f56c4cd5761aa59a173833775294a7755dfe4e428b0dc274c98a8e54'
+
+      - name: Upload amd64 OCI archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lemonfate-metapi-brand-${{ github.sha }}-amd64
+          path: lemonfate-metapi-brand.tar
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish immutable amd64 image
+    if: startsWith(github.ref, 'refs/tags/brand-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^brand-v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$ ]]; then
+            echo "Unsupported brand release tag: ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          if [[ -z "${{ secrets.DOCKERHUB_USERNAME }}" || -z "${{ secrets.DOCKERHUB_TOKEN }}" ]]; then
+            echo "Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN GitHub Actions secret" >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.DOCKER_IMAGE }}:${{ github.ref_name }}
+            ${{ env.DOCKER_IMAGE }}:latest-brand
+          labels: |
+            org.opencontainers.image.source=https://github.com/Lemonfate-Team/metapi
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=1.4.0
+            org.opencontainers.image.licenses=MIT
+            io.lemonfate.brand-build=${{ github.ref_name }}
+          cache-from: type=gha,scope=lemonfate-brand-amd64
+          cache-to: type=gha,mode=max,scope=lemonfate-brand-amd64

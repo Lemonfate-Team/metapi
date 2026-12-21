@@ -54,7 +54,7 @@ import {
   startSub2ApiManagedRefreshScheduler,
   stopSub2ApiManagedRefreshScheduler,
 } from './services/sub2apiRefreshScheduler.js';
-import { startUpdateCenterPolling, stopUpdateCenterPolling } from './services/updateCenterPollingService.js';
+import { stopUpdateCenterPolling } from './services/updateCenterPollingService.js';
 import {
   startAdminSnapshotWarmScheduler,
   stopAdminSnapshotWarmScheduler,
@@ -271,7 +271,9 @@ startSiteAnnouncementPolling();
 startModelAvailabilityProbeScheduler();
 startChannelRecoveryProbeScheduler();
 startSub2ApiManagedRefreshScheduler();
-startUpdateCenterPolling();
+// Lemonfate brand builds use immutable images and never poll or install the
+// official in-process release channel.
+stopUpdateCenterPolling();
 startUsageAggregationProjectorScheduler();
 startAdminSnapshotWarmScheduler();
 try {

@@ -29,9 +29,10 @@
   --color-text-primary: #1a1a1a;
   --color-text-secondary: #666666;
   --color-text-muted: #737373;
-  --color-primary: #4f46e5;
-  --color-primary-light: #eef2ff;
-  --color-primary-hover: #4338ca;
+  --color-primary: #F9C628;
+  --color-primary-light: #FFF6D8;
+  --color-primary-hover: #D99A0E;
+  --color-primary-text: #2B1B00;
   --color-success: #16a34a;
   --color-success-soft: #dcfce7;
   --color-warning: #d97706;
@@ -67,9 +68,10 @@
   --color-text-primary: #f0f0f0;
   --color-text-secondary: #a0a0a0;
   --color-text-muted: #929292;
-  --color-primary: #6366f1;
-  --color-primary-light: #1e1b4b;
-  --color-primary-hover: #818cf8;
+  --color-primary: #F9C628;
+  --color-primary-light: #3D2E00;
+  --color-primary-hover: #FFD65A;
+  --color-primary-text: #2B1B00;
   --color-success: #4ade80;
   --color-success-soft: #052e16;
   --color-warning: #fbbf24;
@@ -835,7 +837,7 @@ body {
 
 .btn-primary {
   background: var(--color-primary);
-  color: white;
+  color: var(--color-primary-text);
   border-radius: var(--radius-sm);
   padding: 7px 16px;
   font-size: var(--font-size-body);
@@ -3818,16 +3820,16 @@ textarea {
   justify-content: center;
   padding: 32px;
   background:
-    radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), transparent 34%),
-    radial-gradient(circle at right 18%, rgba(34, 211, 238, 0.16), transparent 30%),
-    linear-gradient(180deg, #eef4fb 0%, #e9eef7 100%);
+    radial-gradient(circle at top left, rgba(249, 198, 40, 0.28), transparent 34%),
+    radial-gradient(circle at right 18%, rgba(161, 39, 35, 0.09), transparent 30%),
+    linear-gradient(180deg, #fffaf0 0%, #f4eddf 100%);
 }
 
 [data-theme="dark"] .login-shell {
   background:
-    radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), transparent 34%),
-    radial-gradient(circle at right 18%, rgba(34, 211, 238, 0.12), transparent 30%),
-    linear-gradient(180deg, #0d1320 0%, #0a1018 100%);
+    radial-gradient(circle at top left, rgba(249, 198, 40, 0.2), transparent 34%),
+    radial-gradient(circle at right 18%, rgba(161, 39, 35, 0.12), transparent 30%),
+    linear-gradient(180deg, #15120b 0%, #0a0906 100%);
 }
 
 .login-surface {
@@ -3837,7 +3839,7 @@ textarea {
   gap: 24px;
   padding: 20px;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.78), rgba(244, 248, 253, 0.88));
+    linear-gradient(145deg, rgba(255, 255, 255, 0.82), rgba(253, 249, 237, 0.9));
   border: 1px solid rgba(255, 255, 255, 0.58);
   border-radius: 36px;
   box-shadow:
@@ -3847,7 +3849,7 @@ textarea {
 
 [data-theme="dark"] .login-surface {
   background:
-    linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(10, 18, 30, 0.94));
+    linear-gradient(145deg, rgba(29, 25, 16, 0.92), rgba(13, 11, 7, 0.96));
   border-color: rgba(148, 163, 184, 0.12);
   box-shadow:
     0 24px 80px rgba(2, 6, 23, 0.5),
@@ -3868,9 +3870,9 @@ textarea {
 
 .login-brand-panel-light {
   background:
-    radial-gradient(circle at top left, rgba(96, 165, 250, 0.22), transparent 26%),
-    radial-gradient(circle at right 20%, rgba(34, 211, 238, 0.16), transparent 22%),
-    linear-gradient(160deg, #f8fbff 0%, #edf4ff 52%, #e9f0fa 100%);
+    radial-gradient(circle at top left, rgba(249, 198, 40, 0.28), transparent 26%),
+    radial-gradient(circle at right 20%, rgba(161, 39, 35, 0.08), transparent 22%),
+    linear-gradient(160deg, #fffdf5 0%, #fff7df 52%, #f9edc8 100%);
 }
 
 .login-brand-panel::before {
@@ -3880,7 +3882,7 @@ textarea {
   width: 280px;
   height: 280px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(125, 211, 252, 0.2), transparent 68%);
+  background: radial-gradient(circle, rgba(249, 198, 40, 0.26), transparent 68%);
   pointer-events: none;
 }
 
@@ -3891,7 +3893,7 @@ textarea {
   width: 220px;
   height: 220px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.12), transparent 66%);
+  background: radial-gradient(circle, rgba(161, 39, 35, 0.08), transparent 66%);
   pointer-events: none;
 }
 
@@ -3913,21 +3915,17 @@ textarea {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  padding: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(227, 238, 252, 0.84));
-  border: 1px solid rgba(191, 219, 254, 0.6);
+  padding: 0;
+  background: transparent;
+  border: 0;
   box-shadow:
-    0 24px 40px rgba(148, 163, 184, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    0 24px 48px rgba(216, 154, 14, 0.18),
+    0 0 0 1px rgba(249, 198, 40, 0.24),
+    0 0 42px rgba(249, 198, 40, 0.16);
 }
 
 .brand-mark-frame::after {
-  content: '';
-  position: absolute;
-  inset: 6px;
-  border-radius: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  pointer-events: none;
+  content: none;
 }
 
 .brand-mark-frame-hero {
@@ -3939,13 +3937,11 @@ textarea {
 .brand-mark-canvas {
   width: 100%;
   height: 100%;
-  padding: 10px;
+  padding: 0;
   border-radius: 28px;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 255, 0.92));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 12px 28px rgba(59, 130, 246, 0.1);
+  background: transparent;
+  box-shadow: none;
 }
 
 .login-brand-logo {
@@ -3953,7 +3949,7 @@ textarea {
   height: 100%;
   object-fit: contain;
   border-radius: 20px;
-  filter: drop-shadow(0 8px 18px rgba(37, 99, 235, 0.16));
+  filter: drop-shadow(0 8px 18px rgba(161, 39, 35, 0.15));
 }
 
 .login-brand-name {
@@ -3964,11 +3960,12 @@ textarea {
 }
 
 .login-brand-kicker {
-  font-size: 12px;
+  max-width: 22ch;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #64748b;
+  text-transform: none;
+  color: #6a4a0a;
 }
 
 .login-brand-copy-block {
@@ -4043,6 +4040,23 @@ textarea {
   gap: 12px;
 }
 
+.login-brand-motto {
+  display: grid;
+  gap: 3px;
+  margin-right: auto;
+  color: #6a4a0a;
+}
+
+.login-brand-motto strong {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.login-brand-motto span {
+  font-size: 10px;
+  color: #806a3e;
+}
+
 .login-icon-link {
   display: inline-flex;
   align-items: center;
@@ -4050,7 +4064,7 @@ textarea {
   width: 42px;
   height: 42px;
   border-radius: 999px;
-  border: 1px solid rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(217, 154, 14, 0.24);
   background: rgba(255, 255, 255, 0.76);
   color: #0f172a;
   text-decoration: none;
@@ -4059,8 +4073,8 @@ textarea {
 
 .login-icon-link:hover {
   transform: translateY(-1px);
-  border-color: rgba(99, 102, 241, 0.2);
-  box-shadow: 0 10px 18px rgba(37, 99, 235, 0.12);
+  border-color: rgba(217, 154, 14, 0.42);
+  box-shadow: 0 10px 18px rgba(217, 154, 14, 0.16);
 }
 
 .login-icon-link-svg {
@@ -4076,7 +4090,7 @@ textarea {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.76);
   color: var(--color-primary);
-  border: 1px solid rgba(99, 102, 241, 0.16);
+  border: 1px solid rgba(217, 154, 14, 0.28);
   font-size: 12px;
   font-weight: 700;
   text-decoration: none;
@@ -4085,7 +4099,7 @@ textarea {
 
 .login-doc-link:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 18px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 10px 18px rgba(217, 154, 14, 0.16);
 }
 
 .login-auth-stage {
@@ -4095,8 +4109,8 @@ textarea {
   padding: 24px;
   border-radius: 30px;
   background:
-    radial-gradient(circle at top, rgba(125, 211, 252, 0.16), transparent 34%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.44), rgba(241, 245, 249, 0.58));
+    radial-gradient(circle at top, rgba(249, 198, 40, 0.18), transparent 34%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(250, 246, 235, 0.68));
 }
 
 .login-auth-panel {
@@ -4170,7 +4184,7 @@ textarea {
   font-size: 14px;
   font-weight: 700;
   border-radius: 16px;
-  box-shadow: 0 16px 24px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 16px 24px rgba(217, 154, 14, 0.22);
 }
 
 .login-auth-note {
@@ -4196,13 +4210,10 @@ textarea {
   border-color: color-mix(in srgb, var(--color-border) 86%, transparent);
 }
 
-[data-theme="dark"] .login-shell,
 [data-theme="dark"] .login-surface,
-[data-theme="dark"] .brand-mark-frame,
-[data-theme="dark"] .brand-mark-canvas,
 [data-theme="dark"] .login-auth-stage,
 [data-theme="dark"] .login-auth-panel {
-  background: color-mix(in srgb, var(--color-bg-card) 92%, #0f172a);
+  background: color-mix(in srgb, var(--color-bg-card) 92%, #241b08);
 }
 
 [data-theme="dark"] .login-brand-kicker,
@@ -4211,17 +4222,40 @@ textarea {
 [data-theme="dark"] .login-icon-link,
 [data-theme="dark"] .login-auth-note,
 [data-theme="dark"] .login-auth-footer {
-  color: #cbd5e1;
+  color: #e6d8b4;
 }
 
 [data-theme="dark"] .login-capability-title {
-  color: #f8fafc;
+  color: #fff8e2;
 }
 
 [data-theme="dark"] .login-brand-panel-light {
   background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--color-info) 16%, transparent), transparent 26%),
-    linear-gradient(160deg, var(--color-info-soft), var(--color-bg-card));
+    radial-gradient(circle at top left, rgba(249, 198, 40, 0.16), transparent 26%),
+    radial-gradient(circle at right 20%, rgba(161, 39, 35, 0.1), transparent 22%),
+    linear-gradient(160deg, #211b0e, #12100a);
+}
+
+[data-theme="dark"] .brand-mark-frame {
+  background: transparent;
+  border-color: transparent;
+  box-shadow:
+    0 24px 52px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(249, 198, 40, 0.24),
+    0 0 44px rgba(249, 198, 40, 0.18);
+}
+
+[data-theme="dark"] .brand-mark-canvas {
+  background: transparent;
+}
+
+[data-theme="dark"] .login-brand-kicker,
+[data-theme="dark"] .login-brand-motto {
+  color: #ffd65a;
+}
+
+[data-theme="dark"] .login-brand-motto span {
+  color: #c8af77;
 }
 
 [data-theme="dark"] .login-auth-input,
@@ -4240,7 +4274,7 @@ textarea {
 }
 
 [data-theme="dark"] .login-doc-link {
-  color: var(--color-info);
+  color: var(--color-primary-hover);
 }
 
 [data-theme="dark"] .login-auth-footer {
@@ -4282,6 +4316,16 @@ textarea {
 }
 
 @media (max-width: 640px) {
+  .login-brand-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .login-brand-summary {
+    gap: 5px;
+  }
+
   .login-shell {
     padding: 12px;
   }
@@ -4307,9 +4351,31 @@ textarea {
   }
 
   .brand-mark-frame-hero {
-    width: 96px;
-    height: 96px;
+    width: 82px;
+    height: 82px;
     border-radius: 28px;
+  }
+
+  .login-brand-name {
+    font-size: 32px;
+    letter-spacing: -0.035em;
+  }
+
+  .login-brand-kicker {
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  .login-brand-footer {
+    flex-wrap: wrap;
+  }
+
+  .login-brand-motto {
+    flex: 1 1 180px;
+  }
+
+  .login-doc-link {
+    padding: 9px 12px;
   }
 
   .login-brand-copy {
@@ -4318,6 +4384,223 @@ textarea {
 
   .login-brand-footer {
     margin-top: 0;
+  }
+}
+
+/* ===== Empty State ===== */
+.about-page {
+  max-width: 920px;
+}
+
+.brand-about-hero {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 12% 50%, rgba(249, 198, 40, 0.28), transparent 28%),
+    linear-gradient(140deg, rgba(255, 250, 232, 0.84), rgba(255, 255, 255, 0.72));
+}
+
+.brand-about-mark {
+  display: grid;
+  place-items: center;
+  min-height: 142px;
+  filter: drop-shadow(0 20px 24px rgba(217, 154, 14, 0.18));
+}
+
+.brand-about-mark img {
+  width: 138px;
+  height: 138px;
+  object-fit: contain;
+}
+
+.brand-about-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.brand-about-title {
+  font-family: 'Avenir Next', 'Segoe UI Variable Display', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  font-size: clamp(26px, 4vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.brand-about-tagline {
+  color: #6a4a0a;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.brand-about-copy p,
+.brand-build-note,
+.brand-ownership-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.brand-build-card {
+  display: grid;
+  gap: 14px;
+}
+
+.brand-build-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.brand-build-grid > div,
+.brand-tech-grid > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.brand-build-grid span,
+.brand-tech-grid span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.brand-build-grid strong,
+.brand-tech-grid strong {
+  color: var(--color-text-primary);
+  font-size: 13px;
+}
+
+.brand-build-card .btn {
+  justify-self: start;
+}
+
+.brand-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 0 16px;
+}
+
+.brand-feature-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.brand-feature-row > span {
+  font-size: 18px;
+}
+
+.brand-feature-row strong {
+  font-size: 13px;
+}
+
+.brand-feature-row p {
+  margin: 3px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.brand-tech-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+}
+
+.brand-link-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.brand-link-grid a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.brand-link-grid a:hover,
+.brand-link-grid a:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.brand-ownership-note {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.brand-motto-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  background:
+    radial-gradient(circle at left, color-mix(in srgb, var(--color-primary) 18%, transparent), transparent 44%),
+    var(--color-bg-card);
+}
+
+.brand-motto-card div {
+  color: var(--color-text-primary);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.brand-motto-card span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+[data-theme="dark"] .brand-about-hero {
+  background:
+    radial-gradient(circle at 12% 50%, rgba(249, 198, 40, 0.18), transparent 28%),
+    linear-gradient(140deg, rgba(38, 32, 18, 0.9), rgba(26, 26, 26, 0.82));
+}
+
+[data-theme="dark"] .brand-about-tagline {
+  color: var(--color-primary-hover);
+}
+
+@media (max-width: 700px) {
+  .brand-about-hero {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+
+  .brand-about-mark {
+    min-height: 112px;
+  }
+
+  .brand-about-mark img {
+    width: 108px;
+    height: 108px;
+  }
+
+  .brand-build-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .brand-motto-card {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
@@ -5380,7 +5663,7 @@ textarea {
 .pagination-btn.active {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: white;
+  color: var(--color-primary-text);
 }
 
 .pagination-btn:disabled {
@@ -5681,7 +5964,7 @@ textarea {
 
 .view-toggle-btn.active {
   background: var(--color-primary);
-  color: white;
+  color: var(--color-primary-text);
 }
 
 .view-toggle-btn:hover:not(.active) {

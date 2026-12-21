@@ -1,5 +1,25 @@
 <div align="center">
 
+## 🍋 Lemonfate 品牌构建
+
+本仓库是 [Lemonfate（柠缘）](https://github.com/Lemonfate-Team) 基于 Metapi
+`v1.4.0`（提交 `6714f862cedadd150289fb9fc0bd501caa6ceaed`）维护的品牌构建，
+品牌版本为 `brand-v1.4.0-r1`。生产镜像：
+
+```text
+maocat823/lemonfate-metapi:brand-v1.4.0-r1
+```
+
+- 站点名称：Lemonfate（柠缘）中转站
+- 功能标语：一个入口，连接所有 AI 能力
+- 组织格言：柠聚热爱，缘梦未来
+- 品牌构建由 GitHub Actions 发布，应用内官方升级入口为只读状态。
+- 部署与回滚步骤见 [品牌部署指南](docs/lemonfate-brand-deployment.md)。
+
+Metapi 代码继续遵循 [MIT License](LICENSE)。Lemonfate 名称、柠缘标识和
+`src/brand/assets/lemonfate-logo.png` 上传 Logo 归 Lemonfate 所有，
+不随 Metapi 代码的 MIT 授权自动授权给第三方。
+
 <img src="docs/logos/logo-full.png" alt="Metapi" width="280">
 
 **中转站的中转站 — 将分散的 AI 中转站聚合为一个统一网关**

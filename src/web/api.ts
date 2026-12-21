@@ -1319,38 +1319,6 @@ export const api = {
       body: JSON.stringify(data),
     }),
   getUpdateCenterStatus: () => request<UpdateCenterStatus>("/api/update-center/status"),
-  saveUpdateCenterConfig: (data: Partial<UpdateCenterConfig>) =>
-    request("/api/update-center/config", {
-      method: "PUT",
-      body: JSON.stringify(data),
-    }),
-  checkUpdateCenter: () =>
-    request("/api/update-center/check", {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
-  deployUpdateCenter: (data: { targetVersion?: string; targetTag?: string }) =>
-    request("/api/update-center/deploy", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-  rollbackUpdateCenter: (data: { targetVersion?: string; targetRevision?: string }) =>
-    request("/api/update-center/rollback", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-  streamUpdateCenterTaskLogs: (
-    taskId: string,
-    handlers: {
-      onLog?: (entry: { message?: string; seq?: number; createdAt?: string }) => void;
-      onDone?: (payload: { status?: string }) => void;
-      signal?: AbortSignal;
-    },
-  ) =>
-    streamSse(
-      `/api/update-center/tasks/${encodeURIComponent(taskId)}/stream`,
-      handlers,
-    ),
   testSystemProxy: (data: SystemProxyTestRequest) =>
     request("/api/settings/system-proxy/test", {
       method: "POST",

@@ -1,5 +1,7 @@
 FROM node:25-bookworm-slim AS builder
 
+ARG BRAND_BUILD=brand-v1.4.0-r1
+
 WORKDIR /app
 
 ARG TARGETARCH
@@ -44,6 +46,7 @@ RUN node_modules/.bin/esbuild dist/server/index.js \
 # versions are written to the persistent runtime volume instead.
 RUN mkdir -p /tmp/metapi-bootstrap \
   && cp -a dist drizzle package.json /tmp/metapi-bootstrap/ \
+  && printf '{"brandBuild":"%s","upstreamVersion":"1.4.0"}\n' "$BRAND_BUILD" > /tmp/metapi-bootstrap/lemonfate-brand.json \
   && mkdir -p /tmp/metapi-bootstrap/scripts/runtime \
   && cp scripts/runtime/*.mjs /tmp/metapi-bootstrap/scripts/runtime/ \
   && npm prune --omit=dev --no-audit --no-fund \
@@ -67,6 +70,12 @@ ENV NODE_ENV=production
 ENV DATA_DIR=/app/data
 ENV UPDATE_CENTER_RUNTIME_DIR=/app/runtime
 ENV METAPI_BOOTSTRAP_DIR=/app/bootstrap
+ARG BRAND_BUILD=brand-v1.4.0-r1
+
+LABEL org.opencontainers.image.source="https://github.com/Lemonfate-Team/metapi" \
+      org.opencontainers.image.version="1.4.0" \
+      org.opencontainers.image.licenses="MIT" \
+      io.lemonfate.brand-build="$BRAND_BUILD"
 
 COPY --from=builder /tmp/cosign /usr/local/bin/cosign
 COPY --from=builder /tmp/metapi-bootstrap ./bootstrap

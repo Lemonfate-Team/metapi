@@ -1,0 +1,142 @@
+{
+  "brandBuild": "brand-v1.4.0-r1",
+  "upstreamVersion": "1.4.0",
+  "source": {
+    "path": "src/brand/assets/lemonfate-logo.png",
+    "width": 208,
+    "height": 208,
+    "sha256": "05360e96f56c4cd5761aa59a173833775294a7755dfe4e428b0dc274c98a8e54"
+  },
+  "generated": [
+    {
+      "path": "src/web/public/logo.png",
+      "width": 208,
+      "height": 208
+    },
+    {
+      "path": "src/web/public/logo-transparent.png",
+      "width": 208,
+      "height": 208
+    },
+    {
+      "path": "build/icon.png",
+      "width": 208,
+      "height": 208
+    },
+    {
+      "path": "src/web/public/favicon.png",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "path": "src/web/public/favicon-64.png",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "path": "src/web/public/og-image.png",
+      "width": 1200,
+      "height": 630
+    },
+    {
+      "path": "docs/logos/logo.png",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "docs/logos/logo-icon-32.png",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "path": "docs/logos/logo-icon-64.png",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "path": "docs/logos/logo-icon-128.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "docs/logos/logo-icon-512.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "docs/logos/logo-full.png",
+      "width": 600,
+      "height": 272
+    },
+    {
+      "path": "docs/logos/logo-full-sm.png",
+      "width": 300,
+      "height": 136
+    },
+    {
+      "path": "docs/logos/logo-banner.png",
+      "width": 600,
+      "height": 163
+    },
+    {
+      "path": "docs/logos/logo-banner-sm.png",
+      "width": 300,
+      "height": 82
+    },
+    {
+      "path": "docs/public/logos/logo.png",
+      "width": 96,
+      "height": 96
+    },
+    {
+      "path": "docs/public/logos/logo-icon-32.png",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "path": "docs/public/logos/logo-icon-64.png",
+      "width": 64,
+      "height": 64
+    },
+    {
+      "path": "docs/public/logos/logo-icon-128.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "path": "docs/public/logos/logo-icon-512.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "docs/public/logos/logo-full.png",
+      "width": 600,
+      "height": 272
+    },
+    {
+      "path": "docs/public/logos/logo-full-sm.png",
+      "width": 300,
+      "height": 136
+    },
+    {
+      "path": "docs/public/logos/logo-banner.png",
+      "width": 600,
+      "height": 163
+    },
+    {
+      "path": "docs/public/logos/logo-banner-sm.png",
+      "width": 300,
+      "height": 82
+    },
+    {
+      "path": "docs/public/favicon.png",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "path": "docs/public/favicon-64.png",
+      "width": 64,
+      "height": 64
+    }
+  ]
+}

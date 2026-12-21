@@ -14,7 +14,8 @@ import {
 } from './appLocalState.js';
 import { I18nProvider, useI18n } from './i18n.js';
 import { resolveLoginErrorMessage } from './loginError.js';
-import { SITE_DOCS_URL, SITE_GITHUB_URL } from './docsLink.js';
+import { SITE_DOCS_URL, SITE_GITHUB_URL, SITE_ORGANIZATION_URL } from './docsLink.js';
+import { BRAND_CONFIG, brandText } from '../brand/config.js';
 import { useAnimatedVisibility } from './components/useAnimatedVisibility.js';
 import { useIsMobile } from './components/useIsMobile.js';
 import { MobileDrawer } from './components/MobileDrawer.js';
@@ -132,6 +133,11 @@ export function Login({ onLogin, t }: { onLogin: (token: string) => void; t: (te
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const copy = brandText(
+    typeof document !== 'undefined' && (document.documentElement.getAttribute('lang') || '').startsWith('en')
+      ? 'en'
+      : 'zh',
+  );
   const capabilityRows = [
     {
       title: t('统一代理网关'),
@@ -188,12 +194,12 @@ export function Login({ onLogin, t }: { onLogin: (token: string) => void; t: (te
           <div className="login-brand-header">
             <div className="brand-mark-frame brand-mark-frame-hero">
               <div className="brand-mark-canvas">
-                <img src="/logo.png" alt="Metapi" className="login-brand-logo" />
+                <img src={BRAND_CONFIG.assets.logo} alt={copy.shortName} className="login-brand-logo" />
               </div>
             </div>
             <div className="login-brand-summary">
-              <div className="login-brand-name">Metapi</div>
-              <div className="login-brand-kicker">{t('中转站的中转站')}</div>
+              <div className="login-brand-name">{copy.shortName}</div>
+              <div className="login-brand-kicker">{copy.functionalTagline}</div>
             </div>
           </div>
           <div className="login-brand-copy-block">
@@ -214,6 +220,10 @@ export function Login({ onLogin, t }: { onLogin: (token: string) => void; t: (te
             ))}
           </div>
           <div className="login-brand-footer">
+            <div className="login-brand-motto">
+              <strong>{copy.organizationTagline}</strong>
+              <span>{copy.fullName} · {BRAND_CONFIG.version.brandBuild}</span>
+            </div>
             <a
               href={SITE_GITHUB_URL}
               target="_blank"
@@ -230,12 +240,12 @@ export function Login({ onLogin, t }: { onLogin: (token: string) => void; t: (te
               </svg>
             </a>
             <a
-              href={SITE_DOCS_URL}
+              href={SITE_ORGANIZATION_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="login-doc-link"
             >
-              {t('部署文档')}
+              Lemonfate Team
             </a>
           </div>
         </section>
@@ -268,7 +278,7 @@ export function Login({ onLogin, t }: { onLogin: (token: string) => void; t: (te
               disabled={loading || !token}
               className="btn btn-primary login-auth-submit"
             >
-              {loading ? <><span className="spinner spinner-sm" style={{ borderTopColor: 'white', borderColor: 'rgba(255,255,255,0.3)' }} />{t('验证中...')}</> : t('登录')}
+              {loading ? <><span className="spinner spinner-sm" style={{ borderTopColor: 'currentColor', borderColor: 'color-mix(in srgb, currentColor 26%, transparent)' }} />{t('验证中...')}</> : t('登录')}
             </button>
             <div className="login-auth-note">{t('仅校验本地服务访问权限，不会把令牌发送到第三方。')}</div>
             <div className="login-auth-footer">
@@ -658,8 +668,8 @@ function AppShell() {
           </button>
         )}
         <div className="topbar-logo">
-          <img src="/logo.png" alt="Metapi" style={{ width: 28, height: 28, borderRadius: 6 }} />
-          <span className="topbar-logo-text">Metapi</span>
+          <img src={BRAND_CONFIG.assets.logo} alt={brandText(language).shortName} style={{ width: 28, height: 28, borderRadius: 6 }} />
+          <span className="topbar-logo-text">{brandText(language).shortName}</span>
         </div>
         <nav className="topbar-nav">
           {topNavItems.map((item) => (
@@ -790,8 +800,8 @@ function AppShell() {
             closeLabel={t('关闭导航')}
           >
             <div className="mobile-drawer-header">
-              <img src="/logo.png" alt="Metapi" />
-              <span>Metapi</span>
+              <img src={BRAND_CONFIG.assets.logo} alt={brandText(language).shortName} />
+              <span>{brandText(language).shortName}</span>
             </div>
             <nav className="mobile-nav">
               {sidebarGroups.map((group) => (

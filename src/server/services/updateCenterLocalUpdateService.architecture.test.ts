@@ -10,7 +10,8 @@ describe('local update center architecture boundaries', () => {
     const route = readFileSync(new URL('../routes/api/updateCenter.ts', import.meta.url), 'utf8');
     const service = source('./updateCenterLocalUpdateService.ts');
 
-    expect(route).toContain("from '../../services/updateCenterLocalUpdateService.js'");
+    expect(route).not.toContain("from '../../services/updateCenterLocalUpdateService.js'");
+    expect(route).toContain('BRAND_BUILD_READ_ONLY');
     for (const forbidden of ["from 'node:fs", "from 'node:fs/promises'", "from 'undici'", "from 'tar'", 'createHash(', 'tarExtract(', 'subscribeToBackgroundTaskLogs', 'setInterval(', 'cleanupStream', 'isSseResponseClosed']) {
       expect(route).not.toContain(forbidden);
     }
