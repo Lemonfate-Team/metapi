@@ -46,7 +46,7 @@ export function AlertsSection({ runs, onOpenHistory }: Props) {
               type="button"
               role="tab"
               aria-selected={filter === tab.key}
-              className={'btn btn-sm ' + (filter === tab.key ? 'btn-soft-primary' : 'btn-ghost')}
+              className={'btn ' + (filter === tab.key ? 'btn-soft-primary' : 'btn-ghost')}
               onClick={() => setFilter(tab.key)}
             >
               {tr(tab.label)}

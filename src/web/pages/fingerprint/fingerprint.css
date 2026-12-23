@@ -78,11 +78,15 @@
   margin: 4px 0 10px;
   font-size: 15px;
 }
-.fp-line, .fp-actions, .fp-check, .fp-badge-row, .fp-target-title, .fp-tabs {
+.fp-line, .fp-actions, .fp-check, .fp-status-row, .fp-target-title, .fp-tabs {
   display: flex;
   gap: 10px;
   align-items: center;
   flex-wrap: wrap;
+}
+.fp-tabs .btn {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 .fp-line {
   justify-content: space-between;

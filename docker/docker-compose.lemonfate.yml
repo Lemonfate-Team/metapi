@@ -1,6 +1,6 @@
 services:
   metapi:
-    image: maocat823/lemonfate-metapi:brand-v1.4.0-r3
+    image: maocat823/lemonfate-metapi:brand-v1.4.0-r4
     ports:
       - "127.0.0.1:${PORT:-4000}:${PORT:-4000}"
     volumes:

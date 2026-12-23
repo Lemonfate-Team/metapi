@@ -17,7 +17,7 @@ describe('brand update center surface', () => {
     try {
       const text = collectText(root.root);
       expect(text).toContain('更新中心（只读）');
-      expect(text).toContain('brand-v1.4.0-r3');
+      expect(text).toContain('brand-v1.4.0-r4');
       expect(text).toContain('更新检测源');
       expect(text).toContain('Lemonfate-Team/metapi');
       expect(text).toContain('应用内检查、安装、切换和回滚接口均已禁用');

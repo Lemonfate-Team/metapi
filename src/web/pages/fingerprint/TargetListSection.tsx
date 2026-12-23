@@ -6,6 +6,7 @@ import {
   type FingerprintTarget,
 } from '../../../shared/fingerprint.js';
 import { MobileCard, MobileField } from '../../components/MobileCard.js';
+import ModernSelect from '../../components/ModernSelect.js';
 import ResponsiveFilterPanel from '../../components/ResponsiveFilterPanel.js';
 import { useIsMobile } from '../../components/useIsMobile.js';
 import { tr } from '../../i18n.js';
@@ -105,19 +106,21 @@ export function TargetListSection({
         placeholder={tr('搜索站点、模型、备注或通道编号')}
         aria-label={tr('搜索检测目标')}
       />
-      <select
-        className="fp-text fp-select"
-        value={statusFilter}
-        onChange={e => setStatusFilter(e.target.value as StatusFilter)}
-        aria-label={tr('筛选目标状态')}
-      >
-        <option value="all">{tr('全部目标')}</option>
-        <option value="enabled">{tr('已启用')}</option>
-        <option value="disabled">{tr('已禁用')}</option>
-        <option value="scheduled">{tr('已纳入巡检')}</option>
-        <option value="overridden">{tr('含参数覆盖')}</option>
-        <option value="alerted">{tr('存在告警/失败')}</option>
-      </select>
+      <div className="fp-select">
+        <ModernSelect
+          value={statusFilter}
+          onChange={value => setStatusFilter(value as StatusFilter)}
+          aria-label={tr('筛选目标状态')}
+          options={[
+            { value: 'all', label: tr('全部目标') },
+            { value: 'enabled', label: tr('已启用') },
+            { value: 'disabled', label: tr('已禁用') },
+            { value: 'scheduled', label: tr('已纳入巡检') },
+            { value: 'overridden', label: tr('含参数覆盖') },
+            { value: 'alerted', label: tr('存在告警/失败') },
+          ]}
+        />
+      </div>
     </div>
   );
 
@@ -175,7 +178,7 @@ export function TargetListSection({
     );
     const verdict = (
       <>
-        <div className="fp-badge-row">
+        <div className="fp-status-row">
           <RunBadge run={run} expectedSamples={target.effectiveSettings.sampleCount.value} />
           {run?.alert && <AlertBadge alert={run.alert} />}
         </div>
