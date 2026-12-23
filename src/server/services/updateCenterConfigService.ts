@@ -5,7 +5,7 @@ import { upsertSetting } from '../db/upsertSetting.js';
 
 /**
  * The update center deliberately has a very small persisted configuration.
- * Release discovery is always performed against the Metapi GitHub repository;
+ * Release discovery is always performed against the Lemonfate brand GitHub repository;
  * callers cannot configure an arbitrary URL or deployment backend.
  */
 export type UpdateCenterChannel = 'stable' | 'development';

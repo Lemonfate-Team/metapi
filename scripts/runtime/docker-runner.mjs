@@ -2,7 +2,7 @@ import { databaseDialect, readDatabaseHighWater, recordDatabaseAttempt } from '.
 import { acquireRuntimeUpdateLock, withRuntimeFileLock, readRuntimeJson, writeJsonAtomic, patchRuntimeState, normalizePending, readPending, writePending, removePending } from './runtime-state.mjs';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { parseReleaseVersion, compareReleaseVersions, normalizeDatabaseCompatibility, canRunDatabaseContract } from './update-contract.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +81,12 @@ function readJson(path) {
   } catch {
     return null;
   }
+}
+
+function readBrandBuild(root) {
+  const marker = readJson(join(root, 'lemonfate-brand.json'));
+  const brandBuild = typeof marker?.brandBuild === 'string' ? marker.brandBuild.trim() : '';
+  return brandBuild || null;
 }
 
 function readManifest(root) {
@@ -276,6 +282,32 @@ function bootstrapRuntime(runtime, bootstrap, onSkipped = (_reason) => {}) {
   const manifest = readManifest(bootstrap);
   const pending = readPending(runtime);
   if (current && pending) return current;
+  if (current) {
+    const currentManifest = readManifest(current);
+    const bootstrapBrand = readBrandBuild(bootstrap);
+    // Brand images keep the upstream version number, so a newer brand build
+    // can have the same SemVer as the runtime release already on disk. Refresh
+    // that release from the image's immutable bootstrap instead of keeping
+    // stale brand code. User data and update transaction state stay untouched.
+    if (bootstrapBrand
+      && currentManifest.channel === manifest.channel
+      && compareVersions(currentManifest.version, manifest.version) === 0
+      && readBrandBuild(current) !== bootstrapBrand) {
+      const previous = resolveSymlinkPointer(runtime, 'previous');
+      if (previous && resolve(previous) === resolve(current)) {
+        rmSync(pointerPath(runtime, 'previous'), { force: true });
+      }
+      const backups = join(runtime, 'release-backups');
+      mkdirSync(backups, { recursive: true });
+      const currentBrand = readBrandBuild(current) || 'upstream';
+      const safeBrand = currentBrand.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const backup = join(backups, `${basename(current)}-${safeBrand}-${Date.now()}-${process.pid}`);
+      renameSync(current, backup);
+      rmSync(pointerPath(runtime, 'current'), { force: true });
+      console.log(`[metapi-runner] refreshed brand runtime release ${manifest.version} (${currentBrand} -> ${bootstrapBrand}); backup=${backup}`);
+      return bootstrapRuntime(runtime, bootstrap, onSkipped);
+    }
+  }
   if (current) {
     const currentManifest = readManifest(current);
     // A container restart must not opt a user into another release channel.

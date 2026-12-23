@@ -45,7 +45,7 @@ export type GitHubReleaseRecord = {
   assets?: GitHubReleaseAssetRecord[];
 };
 
-export const UPDATE_CENTER_RELEASE_REPOSITORY = 'cita-777/metapi';
+export const UPDATE_CENTER_RELEASE_REPOSITORY = 'Lemonfate-Team/metapi';
 export const UPDATE_CENTER_GITHUB_RELEASES_URL = `https://api.github.com/repos/${UPDATE_CENTER_RELEASE_REPOSITORY}/releases`;
 export const UPDATE_CENTER_GITHUB_RELEASE_BY_TAG_URL = (tag: string) =>
   `https://api.github.com/repos/${UPDATE_CENTER_RELEASE_REPOSITORY}/releases/tags/${encodeURIComponent(tag)}`;

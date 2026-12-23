@@ -19,6 +19,8 @@ import {
   selectLatestGitHubRelease,
   fetchLatestGitHubRelease,
   fetchGitHubRelease,
+  UPDATE_CENTER_GITHUB_RELEASES_URL,
+  UPDATE_CENTER_RELEASE_REPOSITORY,
 } from './updateCenterVersionService.js';
 
 describe('updateCenterVersionService', () => {
@@ -46,7 +48,7 @@ describe('updateCenterVersionService', () => {
       { tag_name: 'v1.3.0-rc.1', draft: false, prerelease: true, assets: [] },
       {
         tag_name: 'v1.10.0',
-        html_url: 'https://github.com/cita-777/metapi/releases/tag/v1.10.0',
+        html_url: 'https://github.com/Lemonfate-Team/metapi/releases/tag/v1.10.0',
         draft: false,
         prerelease: false,
         assets: [
@@ -60,7 +62,14 @@ describe('updateCenterVersionService', () => {
     expect(findChecksumsAsset(candidate!)?.name).toBe('checksums.txt');
   });
 
-  it('fetches a pinned stable release from the official API', async () => {
+  it('uses the Lemonfate brand repository for release discovery', () => {
+    expect(UPDATE_CENTER_RELEASE_REPOSITORY).toBe('Lemonfate-Team/metapi');
+    expect(UPDATE_CENTER_GITHUB_RELEASES_URL).toBe(
+      'https://api.github.com/repos/Lemonfate-Team/metapi/releases',
+    );
+  });
+
+  it('fetches a pinned stable release from the brand repository', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({
       tag_name: 'v1.4.0',
       draft: false,
@@ -68,7 +77,9 @@ describe('updateCenterVersionService', () => {
       assets: [],
     }), { status: 200 }));
     await expect(fetchStableGitHubRelease('1.4.0')).resolves.toMatchObject({ normalizedVersion: '1.4.0' });
-    expect(String(fetchMock.mock.calls[0]?.[0] || '')).toContain('/repos/cita-777/metapi/releases/tags/v1.4.0');
+    expect(String(fetchMock.mock.calls[0]?.[0] || '')).toContain(
+      '/repos/Lemonfate-Team/metapi/releases/tags/v1.4.0',
+    );
   });
 
   it('filters prerelease metadata by channel and promotes a newer stable release in development', () => {

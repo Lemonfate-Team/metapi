@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +87,63 @@ describe('docker runner', () => {
     switchPointers(runtime, current);
     expect(bootstrapRuntime(runtime, bootstrap)).toBe(current);
     expect(readPending(runtime)).toBeNull();
+  });
+
+  it('refreshes a same-version brand runtime release from the image bootstrap', async () => {
+    const root = await tempRoot();
+    const runtime = join(root, 'runtime');
+    const bootstrap = join(root, 'bootstrap');
+    const current = join(runtime, 'releases', '1.4.0');
+    const databaseCompatibility = { schemaFingerprint: 'a'.repeat(64), migrations: [] };
+    for (const [path, marker, brandBuild] of [
+      [bootstrap, 'brand-r2', 'brand-v1.4.0-r2'],
+      [current, 'brand-r1', 'brand-v1.4.0-r1'],
+    ] as const) {
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'release.json'), JSON.stringify({
+        ...releaseManifest('1.4.0'),
+        databaseCompatibility,
+      }));
+      await writeFile(join(path, 'server.js'), 'ok');
+      await writeFile(join(path, 'migrate.js'), 'ok');
+      await writeFile(join(path, 'web-marker'), marker);
+      await writeFile(join(path, 'lemonfate-brand.json'), JSON.stringify({
+        brandBuild,
+        upstreamVersion: '1.4.0',
+      }));
+    }
+    switchPointers(runtime, current);
+    expect(bootstrapRuntime(runtime, bootstrap)).toBe(current);
+    expect(await readFile(join(current, 'web-marker'), 'utf8')).toBe('brand-r2');
+    expect(await readFile(join(current, 'lemonfate-brand.json'), 'utf8')).toContain('brand-v1.4.0-r2');
+    const backups = await readdir(join(runtime, 'release-backups'));
+    expect(backups).toHaveLength(1);
+    expect(await readFile(join(runtime, 'release-backups', backups[0], 'web-marker'), 'utf8')).toBe('brand-r1');
+  });
+
+  it('keeps a brand runtime release when the image brand build matches', async () => {
+    const root = await tempRoot();
+    const runtime = join(root, 'runtime');
+    const bootstrap = join(root, 'bootstrap');
+    const current = join(runtime, 'releases', '1.4.0');
+    const databaseCompatibility = { schemaFingerprint: 'a'.repeat(64), migrations: [] };
+    for (const path of [bootstrap, current]) {
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, 'release.json'), JSON.stringify({
+        ...releaseManifest('1.4.0'),
+        databaseCompatibility,
+      }));
+      await writeFile(join(path, 'server.js'), 'ok');
+      await writeFile(join(path, 'migrate.js'), 'ok');
+      await writeFile(join(path, 'lemonfate-brand.json'), JSON.stringify({
+        brandBuild: 'brand-v1.4.0-r2',
+        upstreamVersion: '1.4.0',
+      }));
+    }
+    await writeFile(join(current, 'keep-runtime-marker'), 'keep');
+    switchPointers(runtime, current);
+    expect(bootstrapRuntime(runtime, bootstrap)).toBe(current);
+    expect(await readFile(join(current, 'keep-runtime-marker'), 'utf8')).toBe('keep');
   });
 
   it('records attempted migration compatibility before running it and refuses unsafe automatic rollback', async () => {

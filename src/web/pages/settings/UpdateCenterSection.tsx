@@ -15,6 +15,18 @@ export default function UpdateCenterSection() {
         <div>
           升级由 GitHub Actions 生成不可变镜像，经数据库一致快照、4001 蓝绿验证后再切换生产。
         </div>
+        <div>
+          更新检测源：
+          <a
+            href={BRAND_CONFIG.links.repository}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--color-primary)' }}
+          >
+            {BRAND_CONFIG.links.repository.replace('https://github.com/', '')}
+          </a>
+          （只读诊断，不会在站内安装）
+        </div>
         <a className="btn btn-soft-primary" style={{ justifySelf: 'start' }} href={BRAND_CONFIG.links.release} target="_blank" rel="noopener noreferrer">
           查看品牌发布记录
         </a>

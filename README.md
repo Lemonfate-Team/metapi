@@ -4,16 +4,16 @@
 
 本仓库是 [Lemonfate（柠缘）](https://github.com/Lemonfate-Team) 基于 Metapi
 `v1.4.0`（提交 `6714f862cedadd150289fb9fc0bd501caa6ceaed`）维护的品牌构建，
-品牌版本为 `brand-v1.4.0-r1`。生产镜像：
+品牌版本为 `brand-v1.4.0-r2`。生产镜像：
 
 ```text
-maocat823/lemonfate-metapi:brand-v1.4.0-r1
+maocat823/lemonfate-metapi:brand-v1.4.0-r2
 ```
 
 - 站点名称：Lemonfate（柠缘）中转站
 - 功能标语：一个入口，连接所有 AI 能力
 - 组织格言：柠聚热爱，缘梦未来
-- 品牌构建由 GitHub Actions 发布，应用内官方升级入口为只读状态。
+- 品牌构建由 GitHub Actions 发布，更新检测源指向本仓库的 GitHub Releases，应用内安装入口保持只读。
 - 部署与回滚步骤见 [品牌部署指南](docs/lemonfate-brand-deployment.md)。
 
 Metapi 代码继续遵循 [MIT License](LICENSE)。Lemonfate 名称、柠缘标识和
