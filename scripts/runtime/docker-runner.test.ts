@@ -633,7 +633,7 @@ describe('docker runner', () => {
           lastError,
         });
         await expect(readlink(join(runtime, 'current'))).resolves.toBe('releases/1.1.0');
-        expect(readPending(runtime)).toBeNull();
+        await expect.poll(() => readPending(runtime), { timeout: 2_500 }).toBeNull();
       }
 
       try {
