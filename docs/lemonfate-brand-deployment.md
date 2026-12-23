@@ -1,10 +1,10 @@
 # Lemonfate 品牌构建部署与回滚
 
-本指南适用于 Lemonfate 团队维护的 `brand-v1.4.0-r4`。上游业务代码固定于
+本指南适用于 Lemonfate 团队维护的 `brand-v1.4.0-r5`。上游业务代码固定于
 Metapi v1.4.0，Docker 镜像固定为：
 
 ```text
-maocat823/lemonfate-metapi:brand-v1.4.0-r4
+maocat823/lemonfate-metapi:brand-v1.4.0-r5
 ```
 
 不要在生产 Compose 中使用 `latest-brand`。该可变标签只用于查看最新品牌构建。
@@ -21,6 +21,11 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r4
 - r4 新增 Dubias 模型指纹设置中心与 `0032_fingerprint_settings_center` 增量数据库迁移
   （为 `fingerprint_targets` 新增 `enabled`、`sample_count_override`、`timeout_ms_override`、
   `confidence_threshold_override`、`alert_streak_override`、`note` 列）；告警改为仅站内持久化展示。
+- r5 新增 Dubias 检测策略扩展与 `0033_fingerprint_protocol_strategy` 增量数据库迁移
+  （为 `fingerprint_targets` 新增 `api_protocol_override`、`reasoning_effort_override`、
+  `service_tier_override`、`stream_override`、`parallel_override`、`relaxed_mode_override` 列），
+  支持接口协议（自动/Chat Completions/Responses/Messages/Gemini API）、推理强度、服务等级、
+  流式输出、并行请求与宽松模式。
 - 自 r2 起，容器入口 `docker-runner.mjs` 会在同版本品牌构建变化时自动备份当前
   runtime release 到 `/metapi/runtime/release-backups/`，再从镜像内 `/app/bootstrap`
   重新引导。用户数据 `/metapi/data` 不受影响；升级前仍应先做数据库一致性快照。
@@ -31,8 +36,8 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r4
    Web/Server 构建、amd64 OCI 归档和容器 smoke test 全部通过。
 2. 下载 `lemonfate-metapi-brand-<sha>-amd64` artifact 到本机。
 3. 完成 1440px/375px、中英文、明暗主题、键盘焦点和更新中心只读行为验收。
-4. 只有验收通过后才创建带注释 tag `brand-v1.4.0-r4`，由 tag 工作流等待
-   `validate` 通过后推送 `maocat823/lemonfate-metapi:brand-v1.4.0-r4` 与
+4. 只有验收通过后才创建带注释 tag `brand-v1.4.0-r5`，由 tag 工作流等待
+   `validate` 通过后推送 `maocat823/lemonfate-metapi:brand-v1.4.0-r5` 与
    `:latest-brand`。
 
 ## GitHub Actions Secret
@@ -55,10 +60,11 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r4
 
 ```bash
 cd /metapi
-cp docker-compose.yml docker-compose.yml.brand-v1.4.0-r4.bak
+cp docker-compose.yml docker-compose.yml.brand-v1.4.0-r5.bak
 sudo docker inspect metapi-metapi-1 --format '{{.Image}}' | tee /tmp/metapi-current.digest
-mkdir -p /home/vpsadmin/lemonfate-r4-backup
-sudo sqlite3 /metapi/data/hub.db ".backup '/home/vpsadmin/lemonfate-r4-backup/hub-pre-r4.db'"
+mkdir -p /home/vpsadmin/lemonfate-r5-backup
+# 宿主机无 sqlite3 CLI 时使用 python3 sqlite3 backup API 生成一致性快照
+sudo python3 -c "import sqlite3; src=sqlite3.connect('/metapi/data/hub.db'); dst=sqlite3.connect('/home/vpsadmin/lemonfate-r5-backup/hub-pre-r5.db'); src.backup(dst); dst.close(); src.close()"
 sed -n '1,3p' /metapi/runtime/current/lemonfate-brand.json
 ```
 
@@ -85,7 +91,7 @@ sudo -n bash -c '
     -e UPDATE_CENTER_RUNTIME_PERSISTENT=true \
     -v /tmp/lemonfate-brand-validation/data:/app/data \
     -v /tmp/lemonfate-brand-validation/runtime:/app/runtime \
-    maocat823/lemonfate-metapi:brand-v1.4.0-r4 >/dev/null
+    maocat823/lemonfate-metapi:brand-v1.4.0-r5 >/dev/null
 '
 ```
 
@@ -110,8 +116,8 @@ done
 
 ```bash
 curl -fsS http://127.0.0.1:4000/ | grep -o '<title>[^<]*</title>'
-cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.0-r4
-ls -lt /metapi/runtime/release-backups | head      # r4 启动时自动创建的 r3 release 备份
+cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.0-r5
+ls -lt /metapi/runtime/release-backups | head      # r5 启动时自动创建的 r4 release 备份
 ```
 
 `/healthz`、首页标题、登录页、Logo、favicon、About 和更新中心只读卡全部通过后，
@@ -123,24 +129,24 @@ ls -lt /metapi/runtime/release-backups | head      # r4 启动时自动创建的
 ## 回滚
 
 自 r2 起，同版本品牌升级会自动保留旧 release 备份，目录位于
-`/metapi/runtime/release-backups/`。由于 r4 新增了 `0032_fingerprint_settings_center`
-数据库迁移，从 r4 回滚到 r3 或更早版本时，必须先恢复迁移前快照
-`/home/vpsadmin/lemonfate-r4-backup/hub-final-pre-r4.db`（清除 `-wal`/`-shm` 并恢复文件属主），
+`/metapi/runtime/release-backups/`。由于 r5 新增了 `0033_fingerprint_protocol_strategy`
+数据库迁移，从 r5 回滚到 r4 或更早版本时，必须先恢复迁移前快照
+`/home/vpsadmin/lemonfate-r5-backup/hub-final-pre-r5.db`（清除 `-wal`/`-shm` 并恢复文件属主），
 再恢复目标 runtime release 与 Compose 镜像：
 
 ```bash
 cd /metapi
 sudo docker compose stop
 sudo rm -f data/hub.db-wal data/hub.db-shm
-sudo cp /home/vpsadmin/lemonfate-r4-backup/hub-final-pre-r4.db data/hub.db
+sudo cp /home/vpsadmin/lemonfate-r5-backup/hub-final-pre-r5.db data/hub.db
 sudo chown linuxuser:linuxuser data/hub.db
 ls -lt runtime/release-backups
-# 选择 1.4.0-brand-v1.4.0-r3-* 备份目录
-sudo mv runtime/releases/1.4.0 "runtime/release-backups/1.4.0-brand-v1.4.0-r4-rollback-$(date -u +%Y%m%dT%H%M%SZ)"
-sudo mv runtime/release-backups/1.4.0-brand-v1.4.0-r3-*/ runtime/releases/1.4.0
+# 选择 1.4.0-brand-v1.4.0-r4-* 备份目录
+sudo mv runtime/releases/1.4.0 "runtime/release-backups/1.4.0-brand-v1.4.0-r5-rollback-$(date -u +%Y%m%dT%H%M%SZ)"
+sudo mv runtime/release-backups/1.4.0-brand-v1.4.0-r4-*/ runtime/releases/1.4.0
 sudo rm -f runtime/current
 sudo ln -s releases/1.4.0 runtime/current
-sudo cp docker-compose.yml.brand-v1.4.0-r4.bak docker-compose.yml
+sudo cp docker-compose.yml.brand-v1.4.0-r5.bak docker-compose.yml
 sudo docker compose up -d
 ```
 

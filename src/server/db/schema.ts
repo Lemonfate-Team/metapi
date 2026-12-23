@@ -264,6 +264,12 @@ export const fingerprintTargets = sqliteTable('fingerprint_targets', {
   timeoutMsOverride: integer('timeout_ms_override'),
   confidenceThresholdOverride: real('confidence_threshold_override'),
   alertStreakOverride: integer('alert_streak_override'),
+  apiProtocolOverride: text('api_protocol_override'),
+  reasoningEffortOverride: text('reasoning_effort_override'),
+  serviceTierOverride: text('service_tier_override'),
+  streamOverride: integer('stream_override', { mode: 'boolean' }),
+  parallelOverride: integer('parallel_override', { mode: 'boolean' }),
+  relaxedModeOverride: integer('relaxed_mode_override', { mode: 'boolean' }),
   note: text('note'),
   revision: integer('revision').notNull().default(1),
 }, (table) => ({

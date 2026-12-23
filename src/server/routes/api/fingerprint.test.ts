@@ -219,6 +219,12 @@ describe('administrator fingerprint verification & settings center', () => {
       confidenceThreshold: 0.9,
       alertStreak: 2,
       retentionDays: 90,
+      apiProtocol: 'auto',
+      reasoningEffort: '',
+      serviceTier: 'default',
+      stream: false,
+      parallel: false,
+      relaxedMode: false,
       updatedAt: null,
     });
     expect(defaults.timeZone).toBeTruthy();
@@ -586,5 +592,182 @@ describe('administrator fingerprint verification & settings center', () => {
     }
     expect(await run(id)).toMatchObject({ accountId, streak: 1 });
     expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it('supports protocol selection, reasoning effort, service tier, Gemini native routing, and explicit override clearing', async () => {
+    const { db, schema } = database;
+    expect((await put('/settings', {
+      enabled: true,
+      scheduleEnabled: false,
+      cron: '0 3 * * *',
+      sampleCount: 3,
+      timeoutMs: 120000,
+      confidenceThreshold: 0.9,
+      alertStreak: 2,
+      retentionDays: 90,
+      apiProtocol: 'gemini',
+      reasoningEffort: 'low',
+      serviceTier: 'ultrafast',
+      stream: false,
+      parallel: false,
+      relaxedMode: false,
+    })).statusCode).toBe(400);
+
+    await db.update(schema.sites).set({ url: 'https://gemini.invalid/v1' }).where(eq(schema.sites.id, siteId)).run();
+    const id = await add({
+      apiProtocolOverride: 'gemini',
+      reasoningEffortOverride: 'high',
+      serviceTierOverride: 'fast',
+      streamOverride: false,
+    });
+    expect(await run(id)).toMatchObject({ status: 'suspected' });
+    // Reject setting ultrafast on a target already pinned to gemini
+    expect((await put('/targets/' + id, { serviceTierOverride: 'ultrafast' })).statusCode).toBe(400);
+
+    mocks.dispatch.mockClear();
+    mocks.dispatch.mockImplementation(async () => new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: answer }] }, finishReason: 'STOP' }],
+    })));
+    await run(id);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(3);
+    for (const [input] of mocks.dispatch.mock.calls) {
+      expect(input.targetUrl).toBe('https://gemini.invalid/v1beta/models/mapped:generateContent');
+      expect(input.request.headers['x-goog-api-key']).toBe('secret-api');
+      expect(input.request.body).toMatchObject({
+        contents: [{ role: 'user', parts: [{ text: expect.any(String) }] }],
+        generationConfig: { thinkingConfig: { thinkingLevel: 'HIGH' } },
+        service_tier: 'priority',
+      });
+    }
+
+    // Anthropic Messages: speed + anthropic-beta + adaptive thinking
+    mocks.dispatch.mockClear();
+    mocks.dispatch.mockImplementation(async () => new Response(JSON.stringify({
+      content: [{ type: 'text', text: answer }],
+      stop_reason: 'end_turn',
+    })));
+    expect((await put('/targets/' + id, {
+      apiProtocolOverride: 'messages',
+      reasoningEffortOverride: 'medium',
+      serviceTierOverride: 'fast',
+    })).statusCode).toBe(200);
+    expect(await run(id)).toMatchObject({ status: 'suspected', streak: 1 });
+    for (const [input] of mocks.dispatch.mock.calls) {
+      expect(input.request.path).toBe('/v1/messages');
+      expect(input.request.body).toMatchObject({
+        thinking: { type: 'adaptive' },
+        output_config: { effort: 'medium' },
+        speed: 'fast',
+      });
+      expect(String(input.request.headers['anthropic-beta'] || '')).toContain('fast-mode-2026-02-01');
+    }
+
+    // Responses API: reasoning + service_tier, and explicit '' clears reasoningEffortOverride to omit even when global is set
+    expect((await put('/settings', {
+      enabled: true,
+      scheduleEnabled: false,
+      cron: '0 3 * * *',
+      sampleCount: 3,
+      timeoutMs: 120000,
+      confidenceThreshold: 0.9,
+      alertStreak: 2,
+      retentionDays: 90,
+      apiProtocol: 'auto',
+      reasoningEffort: 'xhigh',
+      serviceTier: 'default',
+      stream: false,
+      parallel: false,
+      relaxedMode: false,
+    })).statusCode).toBe(200);
+    expect((await put('/targets/' + id, {
+      apiProtocolOverride: 'responses',
+      reasoningEffortOverride: '',
+      serviceTierOverride: 'flex',
+    })).statusCode).toBe(200);
+    const effAfterEmpty = (await get('/targets/' + id + '/effective-settings')).json<FingerprintEffectiveSettings>();
+    expect(effAfterEmpty.reasoningEffort).toEqual({
+      value: '',
+      source: 'target',
+      globalValue: 'xhigh',
+      targetValue: '',
+    });
+    mocks.dispatch.mockClear();
+    mocks.dispatch.mockImplementation(async () => new Response(JSON.stringify({
+      status: 'completed',
+      output: [{ type: 'message', content: [{ type: 'output_text', text: answer }] }],
+    })));
+    await run(id);
+    for (const [input] of mocks.dispatch.mock.calls) {
+      expect(input.request.path).toBe('/v1/responses');
+      expect(input.request.body.service_tier).toBe('flex');
+      expect(input.request.body.reasoning).toBeUndefined();
+    }
+
+    // Resetting to null restores inheritance from global ('xhigh')
+    expect((await put('/targets/' + id, {
+      apiProtocolOverride: 'chat_completions',
+      reasoningEffortOverride: null,
+      serviceTierOverride: null,
+    })).statusCode).toBe(200);
+    mocks.dispatch.mockClear();
+    mocks.dispatch.mockImplementation(async () => response());
+    await run(id);
+    for (const [input] of mocks.dispatch.mock.calls) {
+      expect(input.request.path).toBe('/v1/chat/completions');
+      expect(input.request.body.reasoning_effort).toBe('xhigh');
+    }
+  });
+
+  it('supports SSE streaming, relaxedMode early stop and non-stream trimming, and parallel requests', async () => {
+    const encoder = new TextEncoder();
+    const id = await add({
+      apiProtocolOverride: 'chat_completions',
+      streamOverride: true,
+      parallelOverride: true,
+      relaxedModeOverride: true,
+    });
+    let activeCount = 0;
+    let maxActive = 0;
+    const { db, schema } = database;
+    await db.update(schema.sites).set({ maxConcurrency: 3 }).where(eq(schema.sites.id, siteId)).run();
+
+    mocks.dispatch.mockImplementation(async () => {
+      activeCount++;
+      maxActive = Math.max(maxActive, activeCount);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      activeCount--;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const extra = Array.from({ length: 30 }, (_, i) => (i % 350) + 1).join(', ');
+          // Stream enough numbers without [DONE] or finish_reason: relaxedMode must stop early and succeed!
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+            choices: [{ index: 0, delta: { content: `${answer}, ${extra}, ` } }],
+          })}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+            choices: [{ index: 0, delta: { content: '99, 100' } }],
+          })}\n\n`));
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    });
+
+    const parallelResult = await run(id);
+    expect(parallelResult).toMatchObject({ status: 'suspected', confidence: 0.9, streak: 1 });
+    expect(parallelResult.samples).toHaveLength(3);
+    expect(parallelResult.samples.every(s => s.status === 'complete' && s.count === s.expected)).toBe(true);
+    expect(maxActive).toBeGreaterThanOrEqual(2);
+    expect(mocks.analyze).toHaveBeenCalledWith(expect.any(Array), { strict: false });
+
+    // Non-streaming relaxedMode trims excess numbers on complete replies
+    expect((await put('/targets/' + id, { streamOverride: false, parallelOverride: false, relaxedModeOverride: true })).statusCode).toBe(200);
+    const excessAnswer = `${answer}, ${Array.from({ length: 40 }, (_, i) => (i % 300) + 1).join(', ')}`;
+    mocks.dispatch.mockClear();
+    mocks.dispatch.mockImplementation(async () => new Response(JSON.stringify({
+      choices: [{ message: { role: 'assistant', content: excessAnswer }, finish_reason: 'stop' }],
+    })));
+    const trimmedResult = await run(id);
+    expect(trimmedResult.samples.every(s => s.status === 'complete' && s.count === s.expected)).toBe(true);
+    expect(trimmedResult.status).toBe('suspected');
+    expect(trimmedResult.confidence).toBe(0.9);
   });
 });

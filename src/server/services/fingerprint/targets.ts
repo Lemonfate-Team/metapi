@@ -5,8 +5,10 @@ import { resolvePinnedModel, tokenRouter } from '../tokenRouter.js';
 import { getFingerprintCatalogue } from './reference.js';
 import {
   getFingerprintSettings,
+  normalizeReasoningEffort,
   normalizeTargetNote,
   resolveEffectiveSettings,
+  validateProtocolStrategyCombination,
   validateTargetOverrides,
 } from './settings.js';
 import type {
@@ -107,7 +109,16 @@ export async function addFingerprintTarget(input: FingerprintTargetCreateInput) 
   const expectedOverride = input.expectedOverride ?? null;
   await validateOverride(expectedOverride);
   validateTargetOverrides(input);
+  const reasoningEffortOverride = input.reasoningEffortOverride === undefined || input.reasoningEffortOverride === null
+    ? null
+    : normalizeReasoningEffort(input.reasoningEffortOverride);
   const note = normalizeTargetNote(input.note);
+  const globalSettings = await getFingerprintSettings();
+  validateProtocolStrategyCombination(
+    input.apiProtocolOverride ?? globalSettings.apiProtocol,
+    reasoningEffortOverride ?? globalSettings.reasoningEffort,
+    input.serviceTierOverride ?? globalSettings.serviceTier,
+  );
   const [option] = await listFingerprintOptions(input.channelId);
   if (!option || option.requestedModel !== input.requestedModel || option.actualModel !== input.actualModel) {
     throw new FingerprintError('请选择有效的通道与模型', 409);
@@ -130,6 +141,12 @@ export async function addFingerprintTarget(input: FingerprintTargetCreateInput) 
     timeoutMsOverride: input.timeoutMsOverride ?? null,
     confidenceThresholdOverride: input.confidenceThresholdOverride ?? null,
     alertStreakOverride: input.alertStreakOverride ?? null,
+    apiProtocolOverride: input.apiProtocolOverride ?? null,
+    reasoningEffortOverride,
+    serviceTierOverride: input.serviceTierOverride ?? null,
+    streamOverride: input.streamOverride ?? null,
+    parallelOverride: input.parallelOverride ?? null,
+    relaxedModeOverride: input.relaxedModeOverride ?? null,
     note,
   };
   await resolveTargetSelection({ ...values, id: 0, revision: 1 });
@@ -148,7 +165,7 @@ export async function addFingerprintTarget(input: FingerprintTargetCreateInput) 
 }
 
 export async function updateFingerprintTarget(id: number, input: FingerprintTargetUpdateInput) {
-  const target = await loadTarget(id);
+  const [target, globalSettings] = await Promise.all([loadTarget(id), getFingerprintSettings()]);
   validateTargetOverrides(input);
 
   const updates: Partial<Target> = {};
@@ -161,7 +178,32 @@ export async function updateFingerprintTarget(id: number, input: FingerprintTarg
     updates.confidenceThresholdOverride = input.confidenceThresholdOverride;
   }
   if (input.alertStreakOverride !== undefined) updates.alertStreakOverride = input.alertStreakOverride;
+  if (input.apiProtocolOverride !== undefined) updates.apiProtocolOverride = input.apiProtocolOverride;
+  if (input.reasoningEffortOverride !== undefined) {
+    updates.reasoningEffortOverride = input.reasoningEffortOverride === null
+      ? null
+      : normalizeReasoningEffort(input.reasoningEffortOverride);
+  }
+  if (input.serviceTierOverride !== undefined) updates.serviceTierOverride = input.serviceTierOverride;
+  if (input.streamOverride !== undefined) updates.streamOverride = input.streamOverride;
+  if (input.parallelOverride !== undefined) updates.parallelOverride = input.parallelOverride;
+  if (input.relaxedModeOverride !== undefined) updates.relaxedModeOverride = input.relaxedModeOverride;
   if (input.note !== undefined) updates.note = normalizeTargetNote(input.note);
+
+  const nextApiProtocol = input.apiProtocolOverride !== undefined
+    ? input.apiProtocolOverride
+    : target.apiProtocolOverride;
+  const nextReasoningEffort = input.reasoningEffortOverride !== undefined
+    ? (updates.reasoningEffortOverride ?? null)
+    : target.reasoningEffortOverride;
+  const nextServiceTier = input.serviceTierOverride !== undefined
+    ? input.serviceTierOverride
+    : target.serviceTierOverride;
+  validateProtocolStrategyCombination(
+    (nextApiProtocol ?? globalSettings.apiProtocol) as typeof globalSettings.apiProtocol,
+    nextReasoningEffort ?? globalSettings.reasoningEffort,
+    (nextServiceTier ?? globalSettings.serviceTier) as typeof globalSettings.serviceTier,
+  );
 
   const expectedChanged = input.expectedOverride !== undefined && input.expectedOverride !== target.expectedOverride;
   if (expectedChanged) await validateOverride(input.expectedOverride!);
@@ -170,7 +212,13 @@ export async function updateFingerprintTarget(id: number, input: FingerprintTarg
     || (input.sampleCountOverride !== undefined && input.sampleCountOverride !== target.sampleCountOverride)
     || (input.timeoutMsOverride !== undefined && input.timeoutMsOverride !== target.timeoutMsOverride)
     || (input.confidenceThresholdOverride !== undefined && input.confidenceThresholdOverride !== target.confidenceThresholdOverride)
-    || (input.alertStreakOverride !== undefined && input.alertStreakOverride !== target.alertStreakOverride);
+    || (input.alertStreakOverride !== undefined && input.alertStreakOverride !== target.alertStreakOverride)
+    || (input.apiProtocolOverride !== undefined && input.apiProtocolOverride !== target.apiProtocolOverride)
+    || (input.reasoningEffortOverride !== undefined && (updates.reasoningEffortOverride ?? null) !== target.reasoningEffortOverride)
+    || (input.serviceTierOverride !== undefined && input.serviceTierOverride !== target.serviceTierOverride)
+    || (input.streamOverride !== undefined && input.streamOverride !== target.streamOverride)
+    || (input.parallelOverride !== undefined && input.parallelOverride !== target.parallelOverride)
+    || (input.relaxedModeOverride !== undefined && input.relaxedModeOverride !== target.relaxedModeOverride);
 
   const result = await db.update(targets)
     .set({ ...updates, revision: target.revision + (policyChanged ? 1 : 0) })
@@ -236,6 +284,12 @@ export async function listFingerprintTargets(): Promise<FingerprintTarget[]> {
       timeoutMsOverride: targets.timeoutMsOverride,
       confidenceThresholdOverride: targets.confidenceThresholdOverride,
       alertStreakOverride: targets.alertStreakOverride,
+      apiProtocolOverride: targets.apiProtocolOverride,
+      reasoningEffortOverride: targets.reasoningEffortOverride,
+      serviceTierOverride: targets.serviceTierOverride,
+      streamOverride: targets.streamOverride,
+      parallelOverride: targets.parallelOverride,
+      relaxedModeOverride: targets.relaxedModeOverride,
       note: targets.note,
     }).from(targets).innerJoin(sites, eq(sites.id, targets.siteId)).orderBy(asc(targets.id)).all(),
   ]);
@@ -247,6 +301,8 @@ export async function listFingerprintTargets(): Promise<FingerprintTarget[]> {
   const latest = new Map(recent.map(row => [row.targetId, publicRun(row)]));
   return rows.map(row => ({
     ...row,
+    apiProtocolOverride: row.apiProtocolOverride as FingerprintTarget['apiProtocolOverride'],
+    serviceTierOverride: row.serviceTierOverride as FingerprintTarget['serviceTierOverride'],
     effectiveSettings: resolveEffectiveSettings(globalSettings, row),
     latestRun: latest.get(row.id) ?? null,
   }));

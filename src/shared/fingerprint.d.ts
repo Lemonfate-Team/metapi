@@ -1,6 +1,13 @@
 export type FingerprintModel = { id: string; displayName: string };
 export function matchExpected(model: string, models: FingerprintModel[], override?: string | null): string | null;
 
+export type FingerprintApiProtocol = 'auto' | 'chat_completions' | 'responses' | 'messages' | 'gemini';
+export type FingerprintServiceTier = 'default' | 'flex' | 'fast' | 'ultrafast';
+
+export const FINGERPRINT_API_PROTOCOLS: readonly FingerprintApiProtocol[];
+export const FINGERPRINT_SERVICE_TIERS: readonly FingerprintServiceTier[];
+export const FINGERPRINT_REASONING_EFFORT_PRESETS: readonly string[];
+
 export const FINGERPRINT_DEFAULTS: Readonly<{
   enabled: true;
   scheduleEnabled: false;
@@ -10,6 +17,12 @@ export const FINGERPRINT_DEFAULTS: Readonly<{
   confidenceThreshold: 0.9;
   alertStreak: 2;
   retentionDays: 90;
+  apiProtocol: 'auto';
+  reasoningEffort: '';
+  serviceTier: 'default';
+  stream: false;
+  parallel: false;
+  relaxedMode: false;
 }>;
 
 export const FINGERPRINT_LIMITS: Readonly<{
@@ -20,6 +33,7 @@ export const FINGERPRINT_LIMITS: Readonly<{
   retentionDays: Readonly<{ min: 1; max: 365 }>;
   noteMaxLength: 500;
   cronMaxLength: 100;
+  reasoningEffortMaxLength: 32;
 }>;
 
 export type FingerprintCatalogue = { version: string; models: FingerprintModel[] };
@@ -50,9 +64,21 @@ export type FingerprintGlobalSettings = {
   confidenceThreshold: number;
   alertStreak: number;
   retentionDays: number;
+  apiProtocol: FingerprintApiProtocol;
+  reasoningEffort: string;
+  serviceTier: FingerprintServiceTier;
+  stream: boolean;
+  parallel: boolean;
+  relaxedMode: boolean;
   updatedAt: string | null;
 };
-export type FingerprintGlobalSettingsInput = Omit<FingerprintGlobalSettings, 'updatedAt'>;
+export type FingerprintGlobalSettingsInput = Omit<
+  FingerprintGlobalSettings,
+  'updatedAt' | 'apiProtocol' | 'reasoningEffort' | 'serviceTier' | 'stream' | 'parallel' | 'relaxedMode'
+> & Partial<Pick<
+  FingerprintGlobalSettings,
+  'apiProtocol' | 'reasoningEffort' | 'serviceTier' | 'stream' | 'parallel' | 'relaxedMode'
+>>;
 export type FingerprintSettingsResponse = {
   settings: FingerprintGlobalSettings;
   timeZone: string;
@@ -89,6 +115,12 @@ export type FingerprintEffectiveSettings = {
   timeoutMs: FingerprintEffectiveSetting<number>;
   confidenceThreshold: FingerprintEffectiveSetting<number>;
   alertStreak: FingerprintEffectiveSetting<number>;
+  apiProtocol: FingerprintEffectiveSetting<FingerprintApiProtocol>;
+  reasoningEffort: FingerprintEffectiveSetting<string>;
+  serviceTier: FingerprintEffectiveSetting<FingerprintServiceTier>;
+  stream: FingerprintEffectiveSetting<boolean>;
+  parallel: FingerprintEffectiveSetting<boolean>;
+  relaxedMode: FingerprintEffectiveSetting<boolean>;
   calibratedConfidenceEligible: boolean;
 };
 
@@ -97,6 +129,12 @@ export type FingerprintTargetOverrides = {
   timeoutMsOverride: number | null;
   confidenceThresholdOverride: number | null;
   alertStreakOverride: number | null;
+  apiProtocolOverride: FingerprintApiProtocol | null;
+  reasoningEffortOverride: string | null;
+  serviceTierOverride: FingerprintServiceTier | null;
+  streamOverride: boolean | null;
+  parallelOverride: boolean | null;
+  relaxedModeOverride: boolean | null;
 };
 export type FingerprintTargetSettings = FingerprintTargetOverrides & {
   expectedOverride: string | null;

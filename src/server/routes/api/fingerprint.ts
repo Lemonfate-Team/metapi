@@ -40,6 +40,11 @@ const retentionDaysSchema = z.number().int()
   .min(FINGERPRINT_LIMITS.retentionDays.min, `历史保留天数必须是 ${FINGERPRINT_LIMITS.retentionDays.min}–${FINGERPRINT_LIMITS.retentionDays.max} 的整数`)
   .max(FINGERPRINT_LIMITS.retentionDays.max, `历史保留天数必须是 ${FINGERPRINT_LIMITS.retentionDays.min}–${FINGERPRINT_LIMITS.retentionDays.max} 的整数`);
 const noteSchema = z.string().trim().max(FINGERPRINT_LIMITS.noteMaxLength, `备注最多 ${FINGERPRINT_LIMITS.noteMaxLength} 个字符`);
+const apiProtocolSchema = z.enum(['auto', 'chat_completions', 'responses', 'messages', 'gemini']);
+const serviceTierSchema = z.enum(['default', 'flex', 'fast', 'ultrafast']);
+const reasoningEffortSchema = z.string().trim()
+  .max(FINGERPRINT_LIMITS.reasoningEffortMaxLength, `推理强度最多 ${FINGERPRINT_LIMITS.reasoningEffortMaxLength} 个字符`)
+  .refine(value => !/[\s\x00-\x1f\x7f]/.test(value), '推理强度不能包含空白或控制字符');
 
 const globalSettingsSchema = z.object({
   enabled: z.boolean(),
@@ -50,6 +55,12 @@ const globalSettingsSchema = z.object({
   confidenceThreshold: confidenceThresholdSchema,
   alertStreak: alertStreakSchema,
   retentionDays: retentionDaysSchema,
+  apiProtocol: apiProtocolSchema.optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
+  serviceTier: serviceTierSchema.optional(),
+  stream: z.boolean().optional(),
+  parallel: z.boolean().optional(),
+  relaxedMode: z.boolean().optional(),
 }).strict();
 
 const createTargetSchema = z.object({
@@ -63,6 +74,12 @@ const createTargetSchema = z.object({
   timeoutMsOverride: timeoutMsSchema.nullable().optional(),
   confidenceThresholdOverride: confidenceThresholdSchema.nullable().optional(),
   alertStreakOverride: alertStreakSchema.nullable().optional(),
+  apiProtocolOverride: apiProtocolSchema.nullable().optional(),
+  reasoningEffortOverride: reasoningEffortSchema.nullable().optional(),
+  serviceTierOverride: serviceTierSchema.nullable().optional(),
+  streamOverride: z.boolean().nullable().optional(),
+  parallelOverride: z.boolean().nullable().optional(),
+  relaxedModeOverride: z.boolean().nullable().optional(),
   note: noteSchema.nullable().optional(),
 }).strict();
 
@@ -74,6 +91,12 @@ const updateTargetSchema = z.object({
   timeoutMsOverride: timeoutMsSchema.nullable().optional(),
   confidenceThresholdOverride: confidenceThresholdSchema.nullable().optional(),
   alertStreakOverride: alertStreakSchema.nullable().optional(),
+  apiProtocolOverride: apiProtocolSchema.nullable().optional(),
+  reasoningEffortOverride: reasoningEffortSchema.nullable().optional(),
+  serviceTierOverride: serviceTierSchema.nullable().optional(),
+  streamOverride: z.boolean().nullable().optional(),
+  parallelOverride: z.boolean().nullable().optional(),
+  relaxedModeOverride: z.boolean().nullable().optional(),
   note: noteSchema.nullable().optional(),
 }).strict();
 

@@ -73,6 +73,12 @@ const baseSettings: FingerprintSettingsResponse = {
     confidenceThreshold: 0.9,
     alertStreak: 2,
     retentionDays: 90,
+    apiProtocol: 'auto',
+    reasoningEffort: '',
+    serviceTier: 'default',
+    stream: false,
+    parallel: false,
+    relaxedMode: false,
     updatedAt: '2026-12-20T01:00:00.000Z',
   },
   timeZone: 'Asia/Shanghai',
@@ -136,6 +142,12 @@ const baseTarget: FingerprintTarget = {
   timeoutMsOverride: 30000,
   confidenceThresholdOverride: null,
   alertStreakOverride: null,
+  apiProtocolOverride: null,
+  reasoningEffortOverride: null,
+  serviceTierOverride: null,
+  streamOverride: null,
+  parallelOverride: null,
+  relaxedModeOverride: null,
   note: 'main-route',
   effectiveSettings: {
     targetId: 1,
@@ -149,6 +161,12 @@ const baseTarget: FingerprintTarget = {
     timeoutMs: { value: 30000, source: 'target', globalValue: 120000, targetValue: 30000 },
     confidenceThreshold: { value: 0.9, source: 'global', globalValue: 0.9, targetValue: null },
     alertStreak: { value: 2, source: 'global', globalValue: 2, targetValue: null },
+    apiProtocol: { value: 'auto', source: 'global', globalValue: 'auto', targetValue: null },
+    reasoningEffort: { value: '', source: 'global', globalValue: '', targetValue: null },
+    serviceTier: { value: 'default', source: 'global', globalValue: 'default', targetValue: null },
+    stream: { value: false, source: 'global', globalValue: false, targetValue: null },
+    parallel: { value: false, source: 'global', globalValue: false, targetValue: null },
+    relaxedMode: { value: false, source: 'global', globalValue: false, targetValue: null },
     calibratedConfidenceEligible: false,
   },
   latestRun: makeRun(1),
@@ -355,11 +373,47 @@ describe('Fingerprint settings center UI', () => {
       '检测目标已禁用',
       '全局模型指纹检测已关闭',
       '样本数不足 3 个，仅提供参考排名，无法计算校准置信度',
+      '请求协议与取样策略',
+      '接口协议',
+      '推理强度',
+      '服务等级',
+      '流式输出',
+      '并行请求',
+      '宽松模式',
+      '清空为不发送',
+      '不发送',
+      'Gemini API 不支持 ultrafast 服务等级，请选择 default、flex 或 fast',
+      'Gemini 推理强度需为 none、minimal、low、medium、high、xhigh 或数字预算',
     ];
     for (const phrase of phrases) {
       const translated = translateText(phrase, 'en');
       expect(translated, phrase).not.toBe('Untranslated');
       expect(translated, phrase).not.toMatch(/[\u3400-\u9fff]/);
     }
+  });
+
+  it('allows configuring global protocol, reasoning effort, service tier, and sampling toggles', async () => {
+    const view = await mountPage();
+
+    const geminiBtn = view.root.findAllByType('button').find(b => collectText(b) === 'Gemini API')!;
+    const highChip = view.root.findAllByType('button').find(b => collectText(b) === 'high')!;
+    const fastBtn = view.root.findAllByType('button').find(b => collectText(b) === 'Fast')!;
+    await act(async () => {
+      geminiBtn.props.onClick();
+      highChip.props.onClick();
+      fastBtn.props.onClick();
+    });
+
+    const form = view.root.findByType('form');
+    await act(async () => {
+      form.props.onSubmit({ preventDefault: () => {} });
+    });
+    await flush();
+
+    expect(mocks.api.updateFingerprintSettings).toHaveBeenCalledWith(expect.objectContaining({
+      apiProtocol: 'gemini',
+      reasoningEffort: 'high',
+      serviceTier: 'fast',
+    }));
   });
 });

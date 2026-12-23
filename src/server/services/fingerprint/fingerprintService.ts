@@ -40,6 +40,13 @@ async function executeRound(run: Run, target: Target, effective: FingerprintEffe
   };
   const sampleCount = effective.sampleCount.value;
   const timeoutMs = effective.timeoutMs.value;
+  const apiProtocol = effective.apiProtocol.value;
+  const reasoningEffort = effective.reasoningEffort.value;
+  const serviceTier = effective.serviceTier.value;
+  const stream = effective.stream.value;
+  const parallel = effective.parallel.value;
+  const relaxedMode = effective.relaxedMode.value;
+  const sampleOptions = { timeoutMs, reasoningEffort, serviceTier, stream, relaxedMode };
   let failure = 'Dubias 参考库加载失败，请检查网络或本地缓存';
   try {
     // Load locally before touching the upstream, including discovery requests.
@@ -48,36 +55,69 @@ async function executeRound(run: Run, target: Target, effective: FingerprintEffe
     await save({ expectedModel: expected, referenceVersion: reference.version });
     failure = '通道绑定已变化或不可用，请检查检测目标';
     const selected = await resolveTargetSelection(target);
-    const pin = await pinUpstream(selected);
+    const pin = await pinUpstream(selected, apiProtocol);
     const contextKey = createHash('sha256').update(JSON.stringify([
       target.revision, target.channelId, target.siteId, target.unitId, selected.account.id,
       selected.token?.id, selected.tokenValue, selected.site.customHeaders, pin.baseUrl, pin.endpoint,
+      pin.protocol, reasoningEffort, serviceTier, stream, relaxedMode,
       target.actualModel, expected,
     ])).digest('hex');
     await save({ accountId: selected.account.id, tokenId: selected.token?.id ?? null, contextKey });
     const outputs: Output[] = [];
+    const challenges = generateChallenges(sampleCount);
     failure = '指纹样本采集失败';
-    for (const challenge of generateChallenges(sampleCount)) {
+    if (parallel) {
       if (await shouldInterrupt(run, target)) {
         await save({ status: 'interrupted', reason: '检测配置已变更', finishedAt: now() });
         return;
       }
-      const { summary, text } = await collectSample(pin, challenge, timeoutMs);
-      samples.push(summary);
-      if (summary.status !== 'complete') {
-        // An incomplete round can no longer qualify for calibrated scoring; avoid spending more tokens.
+      const results = await Promise.all(
+        challenges.map(challenge => collectSample(pin, challenge, sampleOptions)),
+      );
+      for (const result of results) samples.push(result.summary);
+      if (await shouldInterrupt(run, target)) {
+        await save({ status: 'interrupted', reason: '检测配置已变更', finishedAt: now() });
+        return;
+      }
+      const firstIncomplete = results.find(result => result.summary.status !== 'complete');
+      if (firstIncomplete) {
+        const hasFailed = results.some(result => result.summary.status === 'failed');
         await save({
-          status: summary.status === 'failed' ? 'failed' : 'partial',
-          reason: summary.reason || '样本不完整',
+          status: hasFailed ? 'failed' : 'partial',
+          reason: firstIncomplete.summary.reason || '样本不完整',
           finishedAt: now(),
         });
         return;
       }
-      outputs.push({ text, expected_count: challenge.expected_count });
+      for (let i = 0; i < challenges.length; i++) {
+        outputs.push({ text: results[i].text, expected_count: challenges[i].expected_count });
+      }
       await save({});
+    } else {
+      for (const challenge of challenges) {
+        if (await shouldInterrupt(run, target)) {
+          await save({ status: 'interrupted', reason: '检测配置已变更', finishedAt: now() });
+          return;
+        }
+        const { summary, text } = await collectSample(pin, challenge, sampleOptions);
+        samples.push(summary);
+        if (summary.status !== 'complete') {
+          // An incomplete round can no longer qualify for calibrated scoring; avoid spending more tokens.
+          await save({
+            status: summary.status === 'failed' ? 'failed' : 'partial',
+            reason: summary.reason || '样本不完整',
+            finishedAt: now(),
+          });
+          return;
+        }
+        outputs.push({ text, expected_count: challenge.expected_count });
+        await save({});
+      }
     }
     failure = 'Dubias 无法对本轮样本评分';
-    const analysis = reference.detector.analyze(outputs, { strict: sampleCount === FINGERPRINT_LIMITS.sampleCount.max });
+    const analysis = reference.detector.analyze(outputs, {
+      strict: !relaxedMode && sampleCount === FINGERPRINT_LIMITS.sampleCount.max,
+    });
     const verdict = evaluateRound(analysis, samples, expected);
     const state = alertState(
       { ...verdict, contextKey },

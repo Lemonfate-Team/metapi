@@ -93,6 +93,12 @@ export async function updateFingerprintSchedule(input: Omit<FingerprintSchedule,
     confidenceThreshold: current.confidenceThreshold,
     alertStreak: current.alertStreak,
     retentionDays: current.retentionDays,
+    apiProtocol: current.apiProtocol,
+    reasoningEffort: current.reasoningEffort,
+    serviceTier: current.serviceTier,
+    stream: current.stream,
+    parallel: current.parallel,
+    relaxedMode: current.relaxedMode,
   });
   return {
     enabled: snapshot.settings.enabled && snapshot.settings.scheduleEnabled,

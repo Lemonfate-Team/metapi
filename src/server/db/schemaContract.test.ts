@@ -55,6 +55,24 @@ describe('schema contract generation', () => {
     expect(contract.tables.fingerprint_targets.columns.alert_streak_override).toMatchObject({
       logicalType: 'integer', notNull: false,
     });
+    expect(contract.tables.fingerprint_targets.columns.api_protocol_override).toMatchObject({
+      logicalType: 'text', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.reasoning_effort_override).toMatchObject({
+      logicalType: 'text', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.service_tier_override).toMatchObject({
+      logicalType: 'text', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.stream_override).toMatchObject({
+      logicalType: 'boolean', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.parallel_override).toMatchObject({
+      logicalType: 'boolean', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.relaxed_mode_override).toMatchObject({
+      logicalType: 'boolean', notNull: false,
+    });
     expect(contract.tables.fingerprint_targets.columns.note).toMatchObject({
       logicalType: 'text', notNull: false,
     });

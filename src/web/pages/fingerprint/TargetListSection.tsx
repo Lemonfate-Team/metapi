@@ -11,6 +11,12 @@ import ResponsiveFilterPanel from '../../components/ResponsiveFilterPanel.js';
 import { useIsMobile } from '../../components/useIsMobile.js';
 import { tr } from '../../i18n.js';
 import { AlertBadge, probability, RunBadge } from './RunBadge.js';
+import {
+  boolStrategyLabel,
+  protocolShortLabel,
+  reasoningEffortDisplay,
+  serviceTierLabel,
+} from './strategyLabels.js';
 import { bindingLabel } from './TargetEditor.js';
 
 type StatusFilter = 'all' | 'enabled' | 'disabled' | 'scheduled' | 'overridden' | 'alerted';
@@ -35,7 +41,13 @@ function hasAnyOverride(target: FingerprintTarget) {
   return eff.sampleCount.source === 'target'
     || eff.timeoutMs.source === 'target'
     || eff.confidenceThreshold.source === 'target'
-    || eff.alertStreak.source === 'target';
+    || eff.alertStreak.source === 'target'
+    || eff.apiProtocol.source === 'target'
+    || eff.reasoningEffort.source === 'target'
+    || eff.serviceTier.source === 'target'
+    || eff.stream.source === 'target'
+    || eff.parallel.source === 'target'
+    || eff.relaxedMode.source === 'target';
 }
 
 function EffectiveSettingPill({
@@ -148,6 +160,46 @@ export function TargetListSection({
           display={String(eff.alertStreak.value)}
           source={eff.alertStreak.source}
         />
+        <EffectiveSettingPill
+          label="协议"
+          display={tr(protocolShortLabel(eff.apiProtocol.value))}
+          source={eff.apiProtocol.source}
+        />
+        {(eff.reasoningEffort.source === 'target' || eff.reasoningEffort.value) && (
+          <EffectiveSettingPill
+            label="推理"
+            display={tr(reasoningEffortDisplay(eff.reasoningEffort.value))}
+            source={eff.reasoningEffort.source}
+          />
+        )}
+        {(eff.serviceTier.source === 'target' || eff.serviceTier.value !== 'default') && (
+          <EffectiveSettingPill
+            label="等级"
+            display={tr(serviceTierLabel(eff.serviceTier.value))}
+            source={eff.serviceTier.source}
+          />
+        )}
+        {(eff.stream.source === 'target' || eff.stream.value) && (
+          <EffectiveSettingPill
+            label="流式"
+            display={tr(boolStrategyLabel(eff.stream.value))}
+            source={eff.stream.source}
+          />
+        )}
+        {(eff.parallel.source === 'target' || eff.parallel.value) && (
+          <EffectiveSettingPill
+            label="并行"
+            display={tr(boolStrategyLabel(eff.parallel.value))}
+            source={eff.parallel.source}
+          />
+        )}
+        {(eff.relaxedMode.source === 'target' || eff.relaxedMode.value) && (
+          <EffectiveSettingPill
+            label="宽松"
+            display={tr(boolStrategyLabel(eff.relaxedMode.value))}
+            source={eff.relaxedMode.source}
+          />
+        )}
       </div>
     );
   }

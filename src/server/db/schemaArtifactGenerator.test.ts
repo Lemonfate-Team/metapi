@@ -47,6 +47,12 @@ describe('schema artifact generator', () => {
       expect(sql).toContain('timeout_ms_override');
       expect(sql).toContain('confidence_threshold_override');
       expect(sql).toContain('alert_streak_override');
+      expect(sql).toContain('api_protocol_override');
+      expect(sql).toContain('reasoning_effort_override');
+      expect(sql).toContain('service_tier_override');
+      expect(sql).toContain('stream_override');
+      expect(sql).toContain('parallel_override');
+      expect(sql).toContain('relaxed_mode_override');
       expect(sql).toContain('note');
       expect(sql).toContain('enabled');
     }

@@ -1,13 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   FINGERPRINT_LIMITS,
+  FINGERPRINT_REASONING_EFFORT_PRESETS,
+  type FingerprintApiProtocol,
   type FingerprintCatalogueRefreshResult,
   type FingerprintCatalogueStatus,
   type FingerprintGlobalSettings,
   type FingerprintGlobalSettingsInput,
+  type FingerprintServiceTier,
 } from '../../../shared/fingerprint.js';
 import { tr } from '../../i18n.js';
 import { scheduleLabel } from './ScheduleEditor.js';
+import { API_PROTOCOL_OPTIONS, SERVICE_TIER_OPTIONS, serviceTierHint } from './strategyLabels.js';
 
 type Props = {
   settings: FingerprintGlobalSettings;
@@ -36,6 +40,12 @@ type Draft = {
   confidencePercent: string;
   alertStreak: string;
   retentionDays: string;
+  apiProtocol: FingerprintApiProtocol;
+  reasoningEffort: string;
+  serviceTier: FingerprintServiceTier;
+  stream: boolean;
+  parallel: boolean;
+  relaxedMode: boolean;
 };
 
 function toDraft(settings: FingerprintGlobalSettings): Draft {
@@ -48,6 +58,12 @@ function toDraft(settings: FingerprintGlobalSettings): Draft {
     confidencePercent: String(Math.round(settings.confidenceThreshold * 1000) / 10),
     alertStreak: String(settings.alertStreak),
     retentionDays: String(settings.retentionDays),
+    apiProtocol: settings.apiProtocol,
+    reasoningEffort: settings.reasoningEffort,
+    serviceTier: settings.serviceTier,
+    stream: settings.stream,
+    parallel: settings.parallel,
+    relaxedMode: settings.relaxedMode,
   };
 }
 
@@ -96,6 +112,12 @@ export function GlobalSettingsPanel({
       confidenceThreshold: Math.round(confidencePercent * 10) / 1000,
       alertStreak,
       retentionDays,
+      apiProtocol: draft.apiProtocol,
+      reasoningEffort: draft.reasoningEffort.trim(),
+      serviceTier: draft.serviceTier,
+      stream: draft.stream,
+      parallel: draft.parallel,
+      relaxedMode: draft.relaxedMode,
     };
 
     try {
@@ -251,6 +273,141 @@ export function GlobalSettingsPanel({
             />
             <span className="fp-note">{tr('范围 1–365 天，不影响正在运行的记录')}</span>
           </label>
+        </div>
+
+        <div className="fp-strategy-section">
+          <div>
+            <strong className="fp-section-label">{tr('请求协议与取样策略')}</strong>
+            <p className="fp-note">{tr('控制上游接口协议、推理强度、服务等级与流式/并行/宽松取样行为。')}</p>
+          </div>
+
+          <div className="fp-field">
+            <span className="fp-label">{tr('接口协议')}</span>
+            <div className="fp-seg-group" role="group" aria-label={tr('接口协议')}>
+              {API_PROTOCOL_OPTIONS.map(option => {
+                const active = draft.apiProtocol === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={'fp-seg' + (active ? ' is-active' : '')}
+                    aria-pressed={active}
+                    disabled={saving}
+                    onClick={() => updateField('apiProtocol', option.value)}
+                  >
+                    {tr(option.label)}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="fp-note">{tr('自动模式下按站点平台推导协议；Gemini 原生协议需显式选择 Gemini API。')}</span>
+          </div>
+
+          <div className="fp-form-grid">
+            <div className="fp-field">
+              <label className="fp-label" htmlFor="fp-global-reasoning">{tr('推理强度')}</label>
+              <input
+                id="fp-global-reasoning"
+                className="fp-text"
+                type="text"
+                value={draft.reasoningEffort}
+                maxLength={FINGERPRINT_LIMITS.reasoningEffortMaxLength}
+                disabled={saving}
+                onChange={e => updateField('reasoningEffort', e.target.value)}
+                placeholder={tr('留空表示不发送该参数')}
+              />
+              <div className="fp-chip-row">
+                {FINGERPRINT_REASONING_EFFORT_PRESETS.map(preset => {
+                  const active = draft.reasoningEffort.trim() === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={'fp-chip' + (active ? ' is-active' : '')}
+                      disabled={saving}
+                      onClick={() => updateField('reasoningEffort', preset)}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+                {draft.reasoningEffort.trim() && (
+                  <button
+                    type="button"
+                    className="fp-chip"
+                    disabled={saving}
+                    onClick={() => updateField('reasoningEffort', '')}
+                  >
+                    {tr('不发送')}
+                  </button>
+                )}
+              </div>
+              <span className="fp-note">{tr('点击预设填入，也可输入自定义值或 Gemini 数字预算（-1 / 0 / 正整数）。')}</span>
+            </div>
+
+            <div className="fp-field">
+              <span className="fp-label">{tr('服务等级')}</span>
+              <div className="fp-seg-group" role="group" aria-label={tr('服务等级')}>
+                {SERVICE_TIER_OPTIONS.map(option => {
+                  const active = draft.serviceTier === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={'fp-seg' + (active ? ' is-active' : '')}
+                      aria-pressed={active}
+                      disabled={saving}
+                      onClick={() => updateField('serviceTier', option.value)}
+                    >
+                      {tr(option.label)}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="fp-note">{tr(serviceTierHint(draft.serviceTier))}</span>
+            </div>
+          </div>
+
+          <div className="fp-switch-stack">
+            <label className="fp-switch-card">
+              <div>
+                <div className="fp-label">{tr('流式输出')}</div>
+                <div className="fp-note">{tr('通过 SSE 接收上游响应，搭配宽松模式可在凑满数字后提前结束。')}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.stream}
+                disabled={saving}
+                onChange={e => updateField('stream', e.target.checked)}
+              />
+            </label>
+
+            <label className="fp-switch-card">
+              <div>
+                <div className="fp-label">{tr('并行请求')}</div>
+                <div className="fp-note">{tr('同轮样本同时发送，仍受站点并发上限约束。')}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.parallel}
+                disabled={saving}
+                onChange={e => updateField('parallel', e.target.checked)}
+              />
+            </label>
+
+            <label className="fp-switch-card">
+              <div>
+                <div className="fp-label">{tr('宽松模式')}</div>
+                <div className="fp-note">{tr('达到目标数字数时自动结束流式取样；非流式完整回复超出目标时裁剪多余数字。关闭后要求回复自然完整结束。')}</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.relaxedMode}
+                disabled={saving}
+                onChange={e => updateField('relaxedMode', e.target.checked)}
+              />
+            </label>
+          </div>
         </div>
 
         {lowSamples && (

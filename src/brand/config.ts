@@ -85,12 +85,12 @@ export const BRAND_CONFIG = {
     organization: 'https://github.com/Lemonfate-Team',
     upstream: 'https://github.com/cita-777/metapi',
     documentation: 'https://metapi.cita777.me',
-    release: 'https://github.com/Lemonfate-Team/metapi/releases/tag/brand-v1.4.0-r4',
+    release: 'https://github.com/Lemonfate-Team/metapi/releases/tag/brand-v1.4.0-r5',
   },
   version: {
     upstream: '1.4.0',
     baselineCommit: '6714f862cedadd150289fb9fc0bd501caa6ceaed',
-    brandBuild: 'brand-v1.4.0-r4',
+    brandBuild: 'brand-v1.4.0-r5',
   },
 } as const satisfies BrandConfig;
 

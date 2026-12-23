@@ -1,3 +1,27 @@
+export const FINGERPRINT_API_PROTOCOLS = Object.freeze([
+  'auto',
+  'chat_completions',
+  'responses',
+  'messages',
+  'gemini',
+]);
+
+export const FINGERPRINT_SERVICE_TIERS = Object.freeze([
+  'default',
+  'flex',
+  'fast',
+  'ultrafast',
+]);
+
+export const FINGERPRINT_REASONING_EFFORT_PRESETS = Object.freeze([
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]);
+
 export const FINGERPRINT_DEFAULTS = Object.freeze({
   enabled: true,
   scheduleEnabled: false,
@@ -7,6 +31,12 @@ export const FINGERPRINT_DEFAULTS = Object.freeze({
   confidenceThreshold: 0.9,
   alertStreak: 2,
   retentionDays: 90,
+  apiProtocol: 'auto',
+  reasoningEffort: '',
+  serviceTier: 'default',
+  stream: false,
+  parallel: false,
+  relaxedMode: false,
 });
 
 export const FINGERPRINT_LIMITS = Object.freeze({
@@ -17,6 +47,7 @@ export const FINGERPRINT_LIMITS = Object.freeze({
   retentionDays: Object.freeze({ min: 1, max: 365 }),
   noteMaxLength: 500,
   cronMaxLength: 100,
+  reasoningEffortMaxLength: 32,
 });
 
 export function matchExpected(model, models, override = null) {

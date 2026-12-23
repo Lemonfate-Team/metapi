@@ -22,7 +22,10 @@ function isBooleanLikeColumn(columnName: string, defaultValue: string | null): b
     || normalizedColumn === 'read'
     || normalizedColumn === 'enabled'
     || normalizedColumn === 'available'
-    || normalizedColumn === 'manual_override';
+    || normalizedColumn === 'manual_override'
+    || normalizedColumn === 'stream_override'
+    || normalizedColumn === 'parallel_override'
+    || normalizedColumn === 'relaxed_mode_override';
 }
 
 function isDateTimeLikeColumn(columnName: string, defaultValue: string | null): boolean {

@@ -139,6 +139,12 @@ describe('fingerprint settings service', () => {
       confidenceThreshold: 0.9,
       alertStreak: 2,
       retentionDays: 90,
+      apiProtocol: 'auto' as const,
+      reasoningEffort: 'high',
+      serviceTier: 'fast' as const,
+      stream: false,
+      parallel: false,
+      relaxedMode: false,
       updatedAt: null,
     };
 
@@ -150,6 +156,12 @@ describe('fingerprint settings service', () => {
       timeoutMsOverride: 30000,
       confidenceThresholdOverride: 0.8,
       alertStreakOverride: 4,
+      apiProtocolOverride: 'gemini',
+      reasoningEffortOverride: '',
+      serviceTierOverride: 'flex',
+      streamOverride: true,
+      parallelOverride: true,
+      relaxedModeOverride: true,
     });
     expect(overridden).toMatchObject({
       canRunManual: true,
@@ -159,6 +171,12 @@ describe('fingerprint settings service', () => {
       timeoutMs: { value: 30000, source: 'target', globalValue: 120000, targetValue: 30000 },
       confidenceThreshold: { value: 0.8, source: 'target', globalValue: 0.9, targetValue: 0.8 },
       alertStreak: { value: 4, source: 'target', globalValue: 2, targetValue: 4 },
+      apiProtocol: { value: 'gemini', source: 'target', globalValue: 'auto', targetValue: 'gemini' },
+      reasoningEffort: { value: '', source: 'target', globalValue: 'high', targetValue: '' },
+      serviceTier: { value: 'flex', source: 'target', globalValue: 'fast', targetValue: 'flex' },
+      stream: { value: true, source: 'target', globalValue: false, targetValue: true },
+      parallel: { value: true, source: 'target', globalValue: false, targetValue: true },
+      relaxedMode: { value: true, source: 'target', globalValue: false, targetValue: true },
     });
 
     const inherited = settingsSvc.resolveEffectiveSettings(global, {
@@ -169,6 +187,12 @@ describe('fingerprint settings service', () => {
       timeoutMsOverride: null,
       confidenceThresholdOverride: null,
       alertStreakOverride: null,
+      apiProtocolOverride: null,
+      reasoningEffortOverride: null,
+      serviceTierOverride: null,
+      streamOverride: null,
+      parallelOverride: null,
+      relaxedModeOverride: null,
     });
     expect(inherited).toMatchObject({
       canRunManual: true,
@@ -178,6 +202,12 @@ describe('fingerprint settings service', () => {
       timeoutMs: { value: 120000, source: 'global', globalValue: 120000, targetValue: null },
       confidenceThreshold: { value: 0.9, source: 'global', globalValue: 0.9, targetValue: null },
       alertStreak: { value: 2, source: 'global', globalValue: 2, targetValue: null },
+      apiProtocol: { value: 'auto', source: 'global', globalValue: 'auto', targetValue: null },
+      reasoningEffort: { value: 'high', source: 'global', globalValue: 'high', targetValue: null },
+      serviceTier: { value: 'fast', source: 'global', globalValue: 'fast', targetValue: null },
+      stream: { value: false, source: 'global', globalValue: false, targetValue: null },
+      parallel: { value: false, source: 'global', globalValue: false, targetValue: null },
+      relaxedMode: { value: false, source: 'global', globalValue: false, targetValue: null },
     });
 
     const disabledTarget = settingsSvc.resolveEffectiveSettings(global, {
@@ -188,6 +218,12 @@ describe('fingerprint settings service', () => {
       timeoutMsOverride: null,
       confidenceThresholdOverride: null,
       alertStreakOverride: null,
+      apiProtocolOverride: null,
+      reasoningEffortOverride: null,
+      serviceTierOverride: null,
+      streamOverride: null,
+      parallelOverride: null,
+      relaxedModeOverride: null,
     });
     expect(disabledTarget.canRunManual).toBe(false);
     expect(disabledTarget.canRunScheduled).toBe(false);
@@ -200,8 +236,53 @@ describe('fingerprint settings service', () => {
       timeoutMsOverride: null,
       confidenceThresholdOverride: null,
       alertStreakOverride: null,
+      apiProtocolOverride: null,
+      reasoningEffortOverride: null,
+      serviceTierOverride: null,
+      streamOverride: null,
+      parallelOverride: null,
+      relaxedModeOverride: null,
     });
     expect(globalOff.canRunManual).toBe(true);
     expect(globalOff.canRunScheduled).toBe(false);
+  });
+
+  it('validates Gemini protocol combinations and reasoning effort format', async () => {
+    await expect(settingsSvc.updateFingerprintSettings({
+      ...FINGERPRINT_DEFAULTS,
+      apiProtocol: 'gemini',
+      serviceTier: 'ultrafast',
+    })).rejects.toThrow(/ultrafast/);
+    await expect(settingsSvc.updateFingerprintSettings({
+      ...FINGERPRINT_DEFAULTS,
+      apiProtocol: 'gemini',
+      reasoningEffort: 'extreme',
+    })).rejects.toThrow(/Gemini/);
+    await expect(settingsSvc.updateFingerprintSettings({
+      ...FINGERPRINT_DEFAULTS,
+      reasoningEffort: 'has space',
+    })).rejects.toThrow(/空白/);
+    await expect(settingsSvc.updateFingerprintSettings({
+      ...FINGERPRINT_DEFAULTS,
+      reasoningEffort: 'x'.repeat(33),
+    })).rejects.toThrow(/32/);
+
+    const validGemini = await settingsSvc.updateFingerprintSettings({
+      ...FINGERPRINT_DEFAULTS,
+      apiProtocol: 'gemini',
+      reasoningEffort: '2048',
+      serviceTier: 'fast',
+      stream: true,
+      parallel: true,
+      relaxedMode: true,
+    });
+    expect(validGemini).toMatchObject({
+      apiProtocol: 'gemini',
+      reasoningEffort: '2048',
+      serviceTier: 'fast',
+      stream: true,
+      parallel: true,
+      relaxedMode: true,
+    });
   });
 });

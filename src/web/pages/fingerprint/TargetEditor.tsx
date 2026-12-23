@@ -1,17 +1,28 @@
 import { useState } from 'react';
 import {
   FINGERPRINT_LIMITS,
+  FINGERPRINT_REASONING_EFFORT_PRESETS,
   matchExpected,
+  type FingerprintApiProtocol,
   type FingerprintGlobalSettings,
   type FingerprintModel,
   type FingerprintOption,
   type FingerprintSelection,
+  type FingerprintServiceTier,
   type FingerprintTarget,
   type FingerprintTargetUpdateInput,
 } from '../../../shared/fingerprint.js';
 import CenteredModal from '../../components/CenteredModal.js';
 import ModernSelect from '../../components/ModernSelect.js';
 import { tr } from '../../i18n.js';
+import {
+  API_PROTOCOL_OPTIONS,
+  boolStrategyLabel,
+  protocolLabel,
+  reasoningEffortDisplay,
+  SERVICE_TIER_OPTIONS,
+  serviceTierLabel,
+} from './strategyLabels.js';
 
 type Props = {
   target?: FingerprintTarget;
@@ -48,6 +59,18 @@ function parseOptionalPercentRatio(raw: string): number | null {
   return Number.isFinite(num) ? Math.round(num * 10) / 1000 : num;
 }
 
+function boolOverrideToSelect(value: boolean | null | undefined): string {
+  if (value === true) return 'true';
+  if (value === false) return 'false';
+  return '';
+}
+
+function selectToBoolOverride(raw: string): boolean | null {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return null;
+}
+
 export function TargetEditor({ target, options, models, globalSettings, saving, onSave, onClose }: Props) {
   const [channel, setChannel] = useState('');
   const [expected, setExpected] = useState(target?.expectedOverride ?? '');
@@ -66,6 +89,15 @@ export function TargetEditor({ target, options, models, globalSettings, saving, 
   const [streakOverride, setStreakOverride] = useState(
     target?.alertStreakOverride != null ? String(target.alertStreakOverride) : '',
   );
+  const [protocolOverride, setProtocolOverride] = useState<string>(target?.apiProtocolOverride ?? '');
+  const [reasoningOverrideMode, setReasoningOverrideMode] = useState<'inherit' | 'override'>(
+    target?.reasoningEffortOverride !== null && target?.reasoningEffortOverride !== undefined ? 'override' : 'inherit',
+  );
+  const [reasoningOverrideValue, setReasoningOverrideValue] = useState(target?.reasoningEffortOverride ?? '');
+  const [tierOverride, setTierOverride] = useState<string>(target?.serviceTierOverride ?? '');
+  const [streamOverride, setStreamOverride] = useState<string>(boolOverrideToSelect(target?.streamOverride));
+  const [parallelOverride, setParallelOverride] = useState<string>(boolOverrideToSelect(target?.parallelOverride));
+  const [relaxedOverride, setRelaxedOverride] = useState<string>(boolOverrideToSelect(target?.relaxedModeOverride));
   const [saveError, setSaveError] = useState('');
 
   const selected = target ?? options.find(option => String(option.channelId) === channel);
@@ -80,6 +112,15 @@ export function TargetEditor({ target, options, models, globalSettings, saving, 
   const globalTimeoutSec = Math.round(globalSettings.timeoutMs / 1000);
   const globalConfidencePct = Math.round(globalSettings.confidenceThreshold * 1000) / 10;
 
+  const effectiveProtocol = (protocolOverride || globalSettings.apiProtocol) as FingerprintApiProtocol;
+  const effectiveReasoning = reasoningOverrideMode === 'override'
+    ? reasoningOverrideValue.trim()
+    : globalSettings.reasoningEffort;
+  const effectiveTier = (tierOverride || globalSettings.serviceTier) as FingerprintServiceTier;
+  const effectiveStream = selectToBoolOverride(streamOverride) ?? globalSettings.stream;
+  const effectiveParallel = selectToBoolOverride(parallelOverride) ?? globalSettings.parallel;
+  const effectiveRelaxed = selectToBoolOverride(relaxedOverride) ?? globalSettings.relaxedMode;
+
   async function save() {
     if (!selected) return;
     setSaveError('');
@@ -93,6 +134,12 @@ export function TargetEditor({ target, options, models, globalSettings, saving, 
       timeoutMsOverride: parseOptionalSecondsMs(timeoutOverrideSec),
       confidenceThresholdOverride: parseOptionalPercentRatio(confidenceOverridePct),
       alertStreakOverride: parseOptionalInt(streakOverride),
+      apiProtocolOverride: protocolOverride ? (protocolOverride as FingerprintApiProtocol) : null,
+      reasoningEffortOverride: reasoningOverrideMode === 'override' ? reasoningOverrideValue.trim() : null,
+      serviceTierOverride: tierOverride ? (tierOverride as FingerprintServiceTier) : null,
+      streamOverride: selectToBoolOverride(streamOverride),
+      parallelOverride: selectToBoolOverride(parallelOverride),
+      relaxedModeOverride: selectToBoolOverride(relaxedOverride),
     };
     try {
       await onSave({ channelId, requestedModel, actualModel }, settings);
@@ -106,7 +153,7 @@ export function TargetEditor({ target, options, models, globalSettings, saving, 
     <CenteredModal
       open
       title={tr(target ? '编辑检测目标' : '添加检测目标')}
-      maxWidth={640}
+      maxWidth={680}
       onClose={onClose}
       closeOnEscape={!saving}
       footer={<>
@@ -333,10 +380,200 @@ export function TargetEditor({ target, options, models, globalSettings, saving, 
               {tr('全局默认')}：{globalSettings.alertStreak} · {tr('当前生效')}：{streakOverride.trim() || globalSettings.alertStreak}
             </div>
           </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <span className="fp-label">{tr('接口协议覆盖')}</span>
+              <span className={'fp-source-pill ' + (protocolOverride ? 'is-target' : 'is-global')}>
+                {tr(protocolOverride ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <ModernSelect
+              value={protocolOverride}
+              onChange={setProtocolOverride}
+              aria-label={tr('接口协议覆盖')}
+              disabled={saving}
+              options={[
+                { value: '', label: tr('继承全局') + ' · ' + tr(protocolLabel(globalSettings.apiProtocol)) },
+                ...API_PROTOCOL_OPTIONS.map(opt => ({ value: opt.value, label: tr(opt.label) })),
+              ]}
+            />
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(protocolLabel(globalSettings.apiProtocol))} · {tr('当前生效')}：{tr(protocolLabel(effectiveProtocol))}
+            </div>
+          </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <label className="fp-label" htmlFor="fp-override-reasoning">{tr('推理强度覆盖')}</label>
+              <span className={'fp-source-pill ' + (reasoningOverrideMode === 'override' ? 'is-target' : 'is-global')}>
+                {tr(reasoningOverrideMode === 'override' ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <div className="fp-override-control">
+              <input
+                id="fp-override-reasoning"
+                className="fp-text"
+                type="text"
+                maxLength={FINGERPRINT_LIMITS.reasoningEffortMaxLength}
+                disabled={saving}
+                value={reasoningOverrideMode === 'override' ? reasoningOverrideValue : ''}
+                onChange={e => {
+                  setReasoningOverrideMode('override');
+                  setReasoningOverrideValue(e.target.value);
+                }}
+                placeholder={
+                  reasoningOverrideMode === 'override'
+                    ? tr('留空表示不发送推理参数')
+                    : tr('继承全局') + ' · ' + tr(reasoningEffortDisplay(globalSettings.reasoningEffort))
+                }
+              />
+              {reasoningOverrideMode === 'override' ? (
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  disabled={saving}
+                  onClick={() => {
+                    setReasoningOverrideMode('inherit');
+                    setReasoningOverrideValue('');
+                  }}
+                >
+                  {tr('恢复继承')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  disabled={saving}
+                  onClick={() => {
+                    setReasoningOverrideMode('override');
+                    setReasoningOverrideValue('');
+                  }}
+                >
+                  {tr('清空为不发送')}
+                </button>
+              )}
+            </div>
+            <div className="fp-chip-row">
+              {FINGERPRINT_REASONING_EFFORT_PRESETS.map(preset => {
+                const active = reasoningOverrideMode === 'override' && reasoningOverrideValue.trim() === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={'fp-chip' + (active ? ' is-active' : '')}
+                    disabled={saving}
+                    onClick={() => {
+                      setReasoningOverrideMode('override');
+                      setReasoningOverrideValue(preset);
+                    }}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(reasoningEffortDisplay(globalSettings.reasoningEffort))} · {tr('当前生效')}：{tr(reasoningEffortDisplay(effectiveReasoning))}
+            </div>
+          </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <span className="fp-label">{tr('服务等级覆盖')}</span>
+              <span className={'fp-source-pill ' + (tierOverride ? 'is-target' : 'is-global')}>
+                {tr(tierOverride ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <ModernSelect
+              value={tierOverride}
+              onChange={setTierOverride}
+              aria-label={tr('服务等级覆盖')}
+              disabled={saving}
+              options={[
+                { value: '', label: tr('继承全局') + ' · ' + tr(serviceTierLabel(globalSettings.serviceTier)) },
+                ...SERVICE_TIER_OPTIONS.map(opt => ({ value: opt.value, label: tr(opt.label) })),
+              ]}
+            />
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(serviceTierLabel(globalSettings.serviceTier))} · {tr('当前生效')}：{tr(serviceTierLabel(effectiveTier))}
+            </div>
+          </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <span className="fp-label">{tr('流式输出覆盖')}</span>
+              <span className={'fp-source-pill ' + (streamOverride ? 'is-target' : 'is-global')}>
+                {tr(streamOverride ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <ModernSelect
+              value={streamOverride}
+              onChange={setStreamOverride}
+              aria-label={tr('流式输出覆盖')}
+              disabled={saving}
+              options={[
+                { value: '', label: tr('继承全局') + ' · ' + tr(boolStrategyLabel(globalSettings.stream)) },
+                { value: 'true', label: tr('已开启') },
+                { value: 'false', label: tr('已关闭') },
+              ]}
+            />
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(boolStrategyLabel(globalSettings.stream))} · {tr('当前生效')}：{tr(boolStrategyLabel(effectiveStream))}
+            </div>
+          </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <span className="fp-label">{tr('并行请求覆盖')}</span>
+              <span className={'fp-source-pill ' + (parallelOverride ? 'is-target' : 'is-global')}>
+                {tr(parallelOverride ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <ModernSelect
+              value={parallelOverride}
+              onChange={setParallelOverride}
+              aria-label={tr('并行请求覆盖')}
+              disabled={saving}
+              options={[
+                { value: '', label: tr('继承全局') + ' · ' + tr(boolStrategyLabel(globalSettings.parallel)) },
+                { value: 'true', label: tr('已开启') },
+                { value: 'false', label: tr('已关闭') },
+              ]}
+            />
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(boolStrategyLabel(globalSettings.parallel))} · {tr('当前生效')}：{tr(boolStrategyLabel(effectiveParallel))}
+            </div>
+          </div>
+
+          <div className="fp-override-row">
+            <div className="fp-line">
+              <span className="fp-label">{tr('宽松模式覆盖')}</span>
+              <span className={'fp-source-pill ' + (relaxedOverride ? 'is-target' : 'is-global')}>
+                {tr(relaxedOverride ? '目标覆盖' : '继承全局')}
+              </span>
+            </div>
+            <ModernSelect
+              value={relaxedOverride}
+              onChange={setRelaxedOverride}
+              aria-label={tr('宽松模式覆盖')}
+              disabled={saving}
+              options={[
+                { value: '', label: tr('继承全局') + ' · ' + tr(boolStrategyLabel(globalSettings.relaxedMode)) },
+                { value: 'true', label: tr('已开启') },
+                { value: 'false', label: tr('已关闭') },
+              ]}
+            />
+            <div className="fp-note">
+              {tr('全局默认')}：{tr(boolStrategyLabel(globalSettings.relaxedMode))} · {tr('当前生效')}：{tr(boolStrategyLabel(effectiveRelaxed))}
+            </div>
+          </div>
         </div>
 
         <div className="fp-callout fp-callout-info" role="note">
           {tr('预计每轮最多发送')} <strong>{validEffectiveSamples}</strong> {tr('次上游请求，会消耗上游 token。保存目标不会立即检测。')}
+          {effectiveParallel && <> {tr('并行模式下将同时发起请求（仍受站点并发上限约束），失败时不会提前中止同轮其余样本。')}</>}
+          {effectiveStream && effectiveRelaxed && <> {tr('已开启流式与宽松模式，达到目标数字数后会提前结束流式取样。')}</>}
           {validEffectiveSamples < 3 && (
             <> {tr('少于 3 个样本无法计算校准置信度，仅提供参考排名。')}</>
           )}
