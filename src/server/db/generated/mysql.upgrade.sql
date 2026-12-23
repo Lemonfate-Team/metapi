@@ -1,5 +1,6 @@
-CREATE TABLE IF NOT EXISTS `fingerprint_runs` (`id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY, `target_id` INT NOT NULL, `channel_id` INT NOT NULL, `site_id` INT NOT NULL, `account_id` INT, `token_id` INT, `unit_id` INT, `actual_model` TEXT NOT NULL, `expected_model` TEXT, `trigger` TEXT NOT NULL, `status` TEXT NOT NULL, `reference_version` TEXT, `context_key` TEXT, `samples_json` JSON, `candidates_json` JSON, `confidence` DOUBLE, `reason` TEXT, `streak` INT NOT NULL DEFAULT 0, `alert` TEXT, `created_at` VARCHAR(191) NOT NULL, `finished_at` VARCHAR(191));
-CREATE TABLE IF NOT EXISTS `fingerprint_targets` (`id` INT AUTO_INCREMENT NOT NULL PRIMARY KEY, `channel_id` INT NOT NULL, `requested_model` TEXT NOT NULL, `actual_model` TEXT NOT NULL, `site_id` INT NOT NULL, `account_id` INT NOT NULL, `token_id` INT, `unit_id` INT, `expected_override` TEXT, `scheduled` BOOLEAN NOT NULL DEFAULT false, `revision` INT NOT NULL DEFAULT 1, FOREIGN KEY (`channel_id`) REFERENCES `route_channels`(`id`) ON DELETE CASCADE);
-CREATE UNIQUE INDEX `fingerprint_targets_channel_model_unique` ON `fingerprint_targets` (`channel_id`, `actual_model`(191));
-CREATE INDEX `fingerprint_runs_created_at_idx` ON `fingerprint_runs` (`created_at`);
-CREATE INDEX `fingerprint_runs_target_id_idx` ON `fingerprint_runs` (`target_id`, `id`);
+ALTER TABLE `fingerprint_targets` ADD COLUMN `enabled` BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE `fingerprint_targets` ADD COLUMN `sample_count_override` INT;
+ALTER TABLE `fingerprint_targets` ADD COLUMN `timeout_ms_override` INT;
+ALTER TABLE `fingerprint_targets` ADD COLUMN `confidence_threshold_override` DOUBLE;
+ALTER TABLE `fingerprint_targets` ADD COLUMN `alert_streak_override` INT;
+ALTER TABLE `fingerprint_targets` ADD COLUMN `note` TEXT;

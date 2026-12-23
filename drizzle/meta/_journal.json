@@ -225,6 +225,13 @@
       "when": 1798006437422,
       "tag": "0031_fingerprint_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798025865606,
+      "tag": "0032_fingerprint_settings_center",
+      "breakpoints": true
     }
   ]
 }

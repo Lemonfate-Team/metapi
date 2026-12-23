@@ -40,6 +40,24 @@ describe('schema contract generation', () => {
     expect(contract.tables.fingerprint_targets.columns.scheduled).toMatchObject({
       logicalType: 'boolean', notNull: true, defaultValue: 'false',
     });
+    expect(contract.tables.fingerprint_targets.columns.enabled).toMatchObject({
+      logicalType: 'boolean', notNull: true, defaultValue: 'true',
+    });
+    expect(contract.tables.fingerprint_targets.columns.sample_count_override).toMatchObject({
+      logicalType: 'integer', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.timeout_ms_override).toMatchObject({
+      logicalType: 'integer', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.confidence_threshold_override).toMatchObject({
+      logicalType: 'real', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.alert_streak_override).toMatchObject({
+      logicalType: 'integer', notNull: false,
+    });
+    expect(contract.tables.fingerprint_targets.columns.note).toMatchObject({
+      logicalType: 'text', notNull: false,
+    });
     expect(contract.uniques).toContainEqual(expect.objectContaining({
       table: 'fingerprint_targets', columns: ['channel_id', 'actual_model'],
     }));
