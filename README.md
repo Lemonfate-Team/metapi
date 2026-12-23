@@ -4,10 +4,10 @@
 
 本仓库是 [Lemonfate（柠缘）](https://github.com/Lemonfate-Team) 基于 Metapi
 `v1.4.0`（提交 `6714f862cedadd150289fb9fc0bd501caa6ceaed`）维护的品牌构建，
-品牌版本为 `brand-v1.4.0-r2`。生产镜像：
+品牌版本为 `brand-v1.4.0-r3`。生产镜像：
 
 ```text
-maocat823/lemonfate-metapi:brand-v1.4.0-r2
+maocat823/lemonfate-metapi:brand-v1.4.0-r3
 ```
 
 - 站点名称：Lemonfate（柠缘）中转站

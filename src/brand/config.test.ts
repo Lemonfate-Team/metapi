@@ -7,7 +7,7 @@ describe('brand configuration', () => {
     expect(validateBrandConfig()).toEqual([]);
     expect(BRAND_CONFIG.version.upstream).toBe('1.4.0');
     expect(BRAND_CONFIG.version.baselineCommit).toBe('6714f862cedadd150289fb9fc0bd501caa6ceaed');
-    expect(BRAND_CONFIG.version.brandBuild).toBe('brand-v1.4.0-r2');
+    expect(BRAND_CONFIG.version.brandBuild).toBe('brand-v1.4.0-r3');
   });
 
   it('resolves the approved Chinese and English copy', () => {

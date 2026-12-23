@@ -81,7 +81,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=1.4.0
             org.opencontainers.image.licenses=MIT
-            io.lemonfate.brand-build=brand-v1.4.0-r2
+            io.lemonfate.brand-build=brand-v1.4.0-r3
           cache-from: type=gha,scope=lemonfate-brand-amd64
           cache-to: type=gha,mode=max,scope=lemonfate-brand-amd64
 

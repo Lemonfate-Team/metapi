@@ -1,6 +1,6 @@
 FROM node:25-bookworm-slim AS builder
 
-ARG BRAND_BUILD=brand-v1.4.0-r2
+ARG BRAND_BUILD=brand-v1.4.0-r3
 
 WORKDIR /app
 
@@ -70,7 +70,7 @@ ENV NODE_ENV=production
 ENV DATA_DIR=/app/data
 ENV UPDATE_CENTER_RUNTIME_DIR=/app/runtime
 ENV METAPI_BOOTSTRAP_DIR=/app/bootstrap
-ARG BRAND_BUILD=brand-v1.4.0-r2
+ARG BRAND_BUILD=brand-v1.4.0-r3
 
 LABEL org.opencontainers.image.source="https://github.com/Lemonfate-Team/metapi" \
       org.opencontainers.image.version="1.4.0" \

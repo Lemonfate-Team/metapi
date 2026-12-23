@@ -1,30 +1,28 @@
 # Lemonfate 品牌构建部署与回滚
 
-本指南适用于 Lemonfate 团队维护的 `brand-v1.4.0-r2`。上游业务代码固定于
+本指南适用于 Lemonfate 团队维护的 `brand-v1.4.0-r3`。上游业务代码固定于
 Metapi v1.4.0，Docker 镜像固定为：
 
 ```text
-maocat823/lemonfate-metapi:brand-v1.4.0-r2
+maocat823/lemonfate-metapi:brand-v1.4.0-r3
 ```
 
 不要在生产 Compose 中使用 `latest-brand`。该可变标签只用于查看最新品牌构建。
 
-## r2 变更
+## 当前构建要点
 
 - 更新中心仍为只读：`PUT /api/update-center/config`、`POST /api/update-center/check`、
   `POST /api/update-center/deploy`、`POST /api/update-center/rollback` 均返回
   `409 BRAND_BUILD_READ_ONLY`。
-- 更新检测源改为 `Lemonfate-Team/metapi` 的 GitHub Releases；`GET /api/update-center/status`
-  不再读取 `cita-777/metapi`。当前仓库还没有 GitHub Release 时，该诊断接口返回
-  `latestRelease: null` 属于预期。
-- 容器入口 `docker-runner.mjs` 增加了同版本品牌构建刷新：当镜像内 bootstrap 的
-  `lemonfate-brand.json` 与当前 runtime release 不同、且上游版本和通道相同时，
-  启动过程会先把旧 release 移动到 `/metapi/runtime/release-backups/`，再从镜像内
-  `/app/bootstrap` 重新引导。用户数据目录 `/metapi/data` 不受影响。
-- r2 同时包含远端品牌分支的 Dubias 模型指纹验证功能及新增的 `0031` 数据库迁移。
-  上线前必须重新做数据库一致性快照，并在 4001 验证容器里确认迁移与接口正常。
-- 因此从 r1 升级到 r2 只需 `docker compose pull && docker compose up -d`，不再需要
-  手工删除 `runtime/releases/1.4.0`。
+- 更新检测源为 `Lemonfate-Team/metapi` 的 GitHub Releases。`GET /api/update-center/status`
+  即使更新中心配置为禁用，也会执行一次只读检测，不再返回官方仓库遗留的旧缓存；当前
+  仓库没有 GitHub Release 时 `latestRelease` 为 `null`。
+- r2 已包含 Dubias 模型指纹验证功能和 `0031` 数据库迁移；r3 不新增数据库迁移。
+- 自 r2 起，容器入口 `docker-runner.mjs` 会在同版本品牌构建变化时自动备份当前
+  runtime release 到 `/metapi/runtime/release-backups/`，再从镜像内 `/app/bootstrap`
+  重新引导。用户数据 `/metapi/data` 不受影响；升级前仍应先做数据库一致性快照。
+- r2 的检测源修复只改了仓库常量；r3 修复了品牌版禁用更新中心后不实际请求 GitHub 的
+  问题。升级到 r3 后首次请求诊断接口即可用新仓库数据覆盖旧缓存。
 
 ## 发布前检查
 
@@ -32,8 +30,9 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r2
    Web/Server 构建、amd64 OCI 归档和容器 smoke test 全部通过。
 2. 下载 `lemonfate-metapi-brand-<sha>-amd64` artifact 到本机。
 3. 完成 1440px/375px、中英文、明暗主题、键盘焦点和更新中心只读行为验收。
-4. 只有验收通过后才创建带注释 tag `brand-v1.4.0-r2`，由 tag 工作流推送
-   `maocat823/lemonfate-metapi:brand-v1.4.0-r2` 与 `:latest-brand`。
+4. 只有验收通过后才创建带注释 tag `brand-v1.4.0-r3`，由 tag 工作流等待
+   `validate` 通过后推送 `maocat823/lemonfate-metapi:brand-v1.4.0-r3` 与
+   `:latest-brand`。
 
 ## GitHub Actions Secret
 
@@ -55,12 +54,11 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r2
 
 ```bash
 cd /metapi
-cp docker-compose.yml docker-compose.yml.brand-v1.4.0-r2.bak
+cp docker-compose.yml docker-compose.yml.brand-v1.4.0-r3.bak
 sudo docker inspect metapi-metapi-1 --format '{{.Image}}' | tee /tmp/metapi-current.digest
-sudo sqlite3 /metapi/data/hub.db ".backup '/tmp/hub.brand-validation.db'"
-mkdir -p /tmp/lemonfate-brand-validation/data /tmp/lemonfate-brand-validation/runtime
-sudo cp /tmp/hub.brand-validation.db /tmp/lemonfate-brand-validation/data/hub.db
-sudo chown -R 1000:1000 /tmp/lemonfate-brand-validation
+mkdir -p /home/vpsadmin/lemonfate-r3-backup
+sudo sqlite3 /metapi/data/hub.db ".backup '/home/vpsadmin/lemonfate-r3-backup/hub-pre-r3.db'"
+sed -n '1,3p' /metapi/runtime/current/lemonfate-brand.json
 ```
 
 将 OCI tar 传到 VPS 后先加载，再启动只监听本机的 4001：
@@ -86,7 +84,7 @@ sudo -n bash -c '
     -e UPDATE_CENTER_RUNTIME_PERSISTENT=true \
     -v /tmp/lemonfate-brand-validation/data:/app/data \
     -v /tmp/lemonfate-brand-validation/runtime:/app/runtime \
-    maocat823/lemonfate-metapi:brand-v1.4.0-r2 >/dev/null
+    maocat823/lemonfate-metapi:brand-v1.4.0-r3 >/dev/null
 '
 ```
 
@@ -94,7 +92,7 @@ sudo -n bash -c '
 
 ## 生产切换
 
-视觉和 HTTP 验收通过后，安装固定版本 Compose 模板并切换到品牌镜像：
+视觉、数据库迁移和 HTTP 验收通过后，安装固定版本 Compose 模板并切换到品牌镜像：
 
 ```bash
 cd /metapi
@@ -111,39 +109,54 @@ done
 
 ```bash
 curl -fsS http://127.0.0.1:4000/ | grep -o '<title>[^<]*</title>'
-cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.0-r2
-ls -lt /metapi/runtime/release-backups | head      # r2 启动时自动创建的旧 release 备份
+cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.0-r3
+ls -lt /metapi/runtime/release-backups | head      # r3 启动时自动创建的 r2 release 备份
 ```
 
 `/healthz`、首页标题、登录页、Logo、favicon、About 和更新中心只读卡全部通过后，
-使用管理员令牌请求 `GET /api/update-center/status`，确认诊断接口仍可访问、更新中心
-写接口仍返回 `409 BRAND_BUILD_READ_ONLY`。不要把管理员令牌写入命令历史、日志或文档。
+使用管理员令牌请求 `GET /api/update-center/status`，确认诊断接口返回
+`latestRelease` 来自 `Lemonfate-Team/metapi`（当前无 Release 时应为 `null`），并且
+更新中心写接口仍返回 `409 BRAND_BUILD_READ_ONLY`。不要把管理员令牌写入命令历史、
+日志或文档。
 
 ## 回滚
 
-自 r2 起，同版本品牌升级时会自动保留旧 release 备份，目录位于
-`/metapi/runtime/release-backups/`。回滚到上一个品牌构建（例如 r2 → r1）时，
-需要同时恢复旧镜像和旧 runtime release：
+自 r2 起，同版本品牌升级会自动保留旧 release 备份，目录位于
+`/metapi/runtime/release-backups/`。回滚到上一个品牌构建（r3 → r2）时，只需恢复
+旧镜像和旧 runtime release，不需要恢复数据库（r2 已支持 `0031` 迁移）：
 
 ```bash
 cd /metapi
 sudo docker compose stop
 ls -lt runtime/release-backups
-# 选择 1.4.0-brand-v1.4.0-r1-* 备份目录
-sudo mv runtime/releases/1.4.0 "runtime/release-backups/1.4.0-r2-rollback-$(date -u +%Y%m%dT%H%M%SZ)"
-sudo mv runtime/release-backups/1.4.0-brand-v1.4.0-r1-*/ runtime/releases/1.4.0
+# 选择 1.4.0-brand-v1.4.0-r2-* 备份目录
+sudo mv runtime/releases/1.4.0 "runtime/release-backups/1.4.0-brand-v1.4.0-r3-rollback-$(date -u +%Y%m%dT%H%M%SZ)"
+sudo mv runtime/release-backups/1.4.0-brand-v1.4.0-r2-*/ runtime/releases/1.4.0
 sudo rm -f runtime/current
 sudo ln -s releases/1.4.0 runtime/current
-sudo sed -i 's#brand-v1.4.0-r2#brand-v1.4.0-r1#' docker-compose.yml
+sudo sed -i 's#brand-v1.4.0-r3#brand-v1.4.0-r2#' docker-compose.yml
 sudo docker compose up -d
 ```
 
-回滚到官方镜像时，恢复切换前保存的官方 Compose 和官方 runtime release 备份，
-并重建 `runtime/current` 指针：
+如果回滚目标（r1 或官方 v1.4.0）不支持 `0031` 数据库迁移，必须先恢复迁移前的
+数据库快照，否则 runner 会拒绝启动。迁移前快照保存在
+`/home/vpsadmin/lemonfate-r2-backup/hub-final-pre-r2.db`（在线备份，包含 0031 之前
+的数据）：
 
 ```bash
 cd /metapi
 sudo docker compose stop
+sudo rm -f data/hub.db-wal data/hub.db-shm
+sudo cp /home/vpsadmin/lemonfate-r2-backup/hub-final-pre-r2.db data/hub.db
+sudo chown linuxuser:linuxuser data/hub.db
+# 之后再恢复目标 runtime release / Compose 镜像并启动
+```
+
+回滚到官方镜像时，恢复官方 Compose 和官方 runtime release 备份，并重建
+`runtime/current` 指针：
+
+```bash
+cd /metapi
 sudo mv runtime/releases/1.4.0 "runtime/release-backups/1.4.0-brand-rollback-$(date -u +%Y%m%dT%H%M%SZ)"
 sudo mv runtime/official-1.4.0-release-backup runtime/releases/1.4.0
 sudo rm -f runtime/current

@@ -23,7 +23,7 @@ describe('Lemonfate About page', () => {
     root = create(<About />);
     const text = collectText(root.root);
     expect(text).toContain('Lemonfate（柠缘）中转站');
-    expect(text).toContain('brand-v1.4.0-r2');
+    expect(text).toContain('brand-v1.4.0-r3');
     expect(text).toContain('v1.4.0');
     expect(text).toContain('查看 GitHub Release');
     expect(text).toContain('应用内在线更新已锁定');

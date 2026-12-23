@@ -187,6 +187,7 @@ export async function buildCachedUpdateCenterStatus(): Promise<UpdateCenterStatu
 
 export async function refreshUpdateCenterStatusCache(
   checkedAt = formatUtcSqlDateTime(new Date()),
+  options: { fetchWhileDisabled?: boolean } = {},
 ): Promise<{
   status: UpdateCenterStatusResult;
   candidate: UpdateReminderCandidate | null;
@@ -198,12 +199,12 @@ export async function refreshUpdateCenterStatusCache(
   const cachedRelease = cachedReleaseForChannel(previousRuntime, config.channel);
   let latestRelease: UpdateCenterVersionCandidate | null = null;
   let checkError: string | null = null;
-  if (config.enabled) {
+  if (config.enabled || options.fetchWhileDisabled) {
     try {
       latestRelease = await fetchLatestGitHubRelease(config.channel);
     } catch (error) {
       checkError = summarizeError(error);
-      latestRelease = cachedRelease;
+      latestRelease = options.fetchWhileDisabled ? null : cachedRelease;
     }
   } else {
     latestRelease = cachedRelease;
@@ -239,11 +240,15 @@ export async function refreshUpdateCenterStatusCache(
 }
 
 export async function getUpdateCenterStatus(): Promise<UpdateCenterStatusResult> {
-  const cached = await buildCachedUpdateCenterStatus();
-  if ((cached.runtime.statusSnapshot?.channel ?? 'stable') === cached.config.channel
-    && (cached.latestRelease || cached.runtime.lastCheckedAt)) return cached;
-  try { return (await refreshUpdateCenterStatusCache()).status; } catch (error) {
-    if (['EROFS', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException)?.code || '')) return cached;
+  try {
+    // Brand builds keep installation disabled, but the read-only diagnostics
+    // endpoint must still resolve releases from the Lemonfate repository. Only
+    // fall back to the on-disk snapshot when the runtime cannot be written.
+    return (await refreshUpdateCenterStatusCache(undefined, { fetchWhileDisabled: true })).status;
+  } catch (error) {
+    if (['EROFS', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException)?.code || '')) {
+      return buildCachedUpdateCenterStatus();
+    }
     throw error;
   }
 }
