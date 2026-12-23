@@ -55,7 +55,7 @@ interface RouteMatch {
 
 type RouteChannelCandidate = RouteMatch['channels'][number];
 
-interface SelectedChannel {
+export interface SelectedChannel {
   channel: typeof schema.routeChannels.$inferSelect;
   account: typeof schema.accounts.$inferSelect;
   site: typeof schema.sites.$inferSelect;
@@ -1115,13 +1115,13 @@ async function loadEnabledRoutes(nowMs = Date.now()): Promise<RouteRow[]> {
   return routes;
 }
 
-async function loadRouteMatch(route: RouteRow, nowMs = Date.now()): Promise<RouteMatch> {
-  const cached = routeMatchCache.get(route.id);
+async function loadRouteMatch(route: RouteRow, nowMs = Date.now(), fresh = false): Promise<RouteMatch> {
+  const cached = fresh ? undefined : routeMatchCache.get(route.id);
   if (cached && isCacheFresh(cached.loadedAt, nowMs)) {
     return cached.match;
   }
 
-  const enabledRoutes = await loadEnabledRoutes(nowMs);
+  const enabledRoutes = fresh && !isExplicitGroupRoute(route) ? [route] : await loadEnabledRoutes(nowMs);
   const routeIds = (() => {
     if (!isExplicitGroupRoute(route)) {
       return [route.id];
@@ -1186,6 +1186,7 @@ async function loadRouteMatch(route: RouteRow, nowMs = Date.now()): Promise<Rout
   }));
 
   const match = { route, channels: mapped };
+  if (fresh) return match;
   routeMatchCache.set(route.id, {
     loadedAt: nowMs,
     match,
@@ -1495,6 +1496,21 @@ function resolveActualModelForSelectedChannel(
     return sourceModel;
   }
   return mappedModel;
+}
+
+// Resolve a physical channel independently of the first matching public alias.
+export function resolvePinnedModel(
+  route: Pick<typeof schema.tokenRoutes.$inferSelect, 'modelPattern' | 'modelMapping' | 'displayName' | 'enabled' | 'routeMode'>,
+  source: string | null, requested: string,
+): string | null {
+  if (!route.enabled || isExplicitGroupRoute(route) || !isExactRouteModelPattern(requested)) return null;
+  const sourceModel = normalizeChannelSourceModel(source)
+    || (isExactRouteModelPattern(route.modelPattern) ? route.modelPattern.trim() : null);
+  const byName = isRouteDisplayNameMatch(requested, route.displayName);
+  if (!byName && (!matchesModelPattern(requested, route.modelPattern)
+    || !channelSupportsRequestedModel(sourceModel, requested))) return null;
+  const actual = byName && sourceModel ? sourceModel : resolveMappedModel(requested, route.modelMapping);
+  return isExactRouteModelPattern(actual) ? actual : null;
 }
 
 function resolveRouteStrategy(route: RouteRow): RouteRoutingStrategy {
@@ -1867,6 +1883,19 @@ export class TokenRouter {
     const match = await this.findRoute(requestedModel, downstreamPolicy);
     if (!match) return null;
     return await this.selectFromMatch(match, requestedModel, downstreamPolicy, excludeChannelIds);
+  }
+
+  /** Read-only selection for a diagnostic round. Do not advance rotations or reuse stale credentials. */
+  async previewPinnedChannel(routeId: number, channelId: number, requestedModel: string): Promise<SelectedChannel | null> {
+    const row = await db.select().from(schema.tokenRoutes).where(eq(schema.tokenRoutes.id, routeId)).get();
+    if (!row?.enabled || isExplicitGroupRoute(row)) return null;
+    await ensureSiteRuntimeHealthStateLoaded();
+    const match = await loadRouteMatch({ ...row, routeMode: normalizeRouteMode(row.routeMode), sourceRouteIds: [] }, Date.now(), true);
+    const candidate = match.channels.find(({ channel }) => channel.id === channelId);
+    if (!candidate || !resolvePinnedModel(row, candidate.channel.sourceModel, requestedModel)) return null;
+    if (candidate.channel.oauthRouteUnitId && !candidate.routeUnit?.enabled) return null;
+    if (candidate.token && candidate.token.accountId !== candidate.account.id) return null;
+    return this.selectPreferredFromMatch(match, requestedModel, channelId, DEFAULT_DOWNSTREAM_POLICY, [], false);
   }
 
   async selectPreferredChannel(

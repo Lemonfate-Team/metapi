@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildSchemaContractFromSqliteMigrations,
@@ -36,6 +37,14 @@ describe('schema contract generation', () => {
     });
     expect(contract.tables.proxy_video_tasks).toBeDefined();
     expect(contract.tables.route_channels.columns.source_model).toBeDefined();
+    expect(contract.tables.fingerprint_targets.columns.scheduled).toMatchObject({
+      logicalType: 'boolean', notNull: true, defaultValue: 'false',
+    });
+    expect(contract.uniques).toContainEqual(expect.objectContaining({
+      table: 'fingerprint_targets', columns: ['channel_id', 'actual_model'],
+    }));
+    expect(contract.tables.fingerprint_runs.columns.target_id).toBeDefined();
+    expect(contract.foreignKeys.some(key => key.table === 'fingerprint_runs')).toBe(false);
     expect(contract.tables.route_channels.columns.last_selected_at).toBeDefined();
     expect(contract.tables.route_channels.columns.consecutive_fail_count).toMatchObject({
       logicalType: 'integer',
@@ -92,9 +101,9 @@ describe('schema contract generation', () => {
   it('resolves generated assets from the Bundle root when the runner supplies one', () => {
     const env = { METAPI_RELEASE_ROOT: '/app/runtime/releases/1.2.3' };
 
-    expect(resolveMigrationsFolder(env)).toBe('/app/runtime/releases/1.2.3/drizzle');
+    expect(resolveMigrationsFolder(env)).toBe(resolve('/app/runtime/releases/1.2.3/drizzle'));
     expect(resolveGeneratedSchemaContractPath(env)).toBe(
-      '/app/runtime/releases/1.2.3/dist/server/db/generated/schemaContract.json',
+      resolve('/app/runtime/releases/1.2.3/dist/server/db/generated/schemaContract.json'),
     );
   });
 });

@@ -75,6 +75,9 @@ importers:
       get-port:
         specifier: ^7.2.0
         version: 7.2.0
+      lmfpd-sdk:
+        specifier: 0.4.0
+        version: 0.4.0
       marked:
         specifier: ^18.0.3
         version: 18.0.3
@@ -3273,6 +3276,10 @@ packages:
   lightningcss@1.32.0:
     resolution: {integrity: sha512-NXYBzinNrblfraPGyrbPoD19C1h9lfI/1mzgWYvXUTe414Gz/X1FD2XBZSZM7rRTrMA8JL3OtAaGifrIKhQ5yQ==}
     engines: {node: '>= 12.0.0'}
+
+  lmfpd-sdk@0.4.0:
+    resolution: {integrity: sha512-52/YwtjEc48XfZEOMHjRPtSFiAxvi8D5IFXFuWLrw6haxM0RmEMmd23vDMMyz4J86ej2O4au2EQ6RLVpoiscuA==}
+    engines: {bun: '>=1.4.4', node: '>=22'}
 
   lodash-es@4.18.1:
     resolution: {integrity: sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A==}
@@ -7827,6 +7834,8 @@ snapshots:
       lightningcss-linux-x64-musl: 1.32.0
       lightningcss-win32-arm64-msvc: 1.32.0
       lightningcss-win32-x64-msvc: 1.32.0
+
+  lmfpd-sdk@0.4.0: {}
 
   lodash-es@4.18.1: {}
 

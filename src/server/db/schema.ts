@@ -247,6 +247,51 @@ export const routeChannels = sqliteTable('route_channels', {
   routeTokenIdx: index('route_channels_route_token_idx').on(table.routeId, table.tokenId),
 }));
 
+// An opt-in is for one concrete upstream model and binding, never an entire route.
+export const fingerprintTargets = sqliteTable('fingerprint_targets', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  channelId: integer('channel_id').notNull().references(() => routeChannels.id, { onDelete: 'cascade' }),
+  requestedModel: text('requested_model').notNull(),
+  actualModel: text('actual_model').notNull(),
+  siteId: integer('site_id').notNull(),
+  accountId: integer('account_id').notNull(),
+  tokenId: integer('token_id'),
+  unitId: integer('unit_id'),
+  expectedOverride: text('expected_override'),
+  scheduled: integer('scheduled', { mode: 'boolean' }).notNull().default(false),
+  revision: integer('revision').notNull().default(1),
+}, (table) => ({
+  channelModel: uniqueIndex('fingerprint_targets_channel_model_unique').on(table.channelId, table.actualModel),
+}));
+
+// Historical snapshots must survive deletion of a target, channel or account.
+export const fingerprintRuns = sqliteTable('fingerprint_runs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  targetId: integer('target_id').notNull(),
+  channelId: integer('channel_id').notNull(),
+  siteId: integer('site_id').notNull(),
+  accountId: integer('account_id'),
+  tokenId: integer('token_id'),
+  unitId: integer('unit_id'),
+  actualModel: text('actual_model').notNull(),
+  expectedModel: text('expected_model'),
+  trigger: text('trigger').notNull(),
+  status: text('status').notNull(),
+  referenceVersion: text('reference_version'),
+  contextKey: text('context_key'),
+  samplesJson: text('samples_json'),
+  candidatesJson: text('candidates_json'),
+  confidence: real('confidence'),
+  reason: text('reason'),
+  streak: integer('streak').notNull().default(0),
+  alert: text('alert'),
+  createdAt: text('created_at').notNull(),
+  finishedAt: text('finished_at'),
+}, (table) => ({
+  targetRun: index('fingerprint_runs_target_id_idx').on(table.targetId, table.id),
+  created: index('fingerprint_runs_created_at_idx').on(table.createdAt),
+}));
+
 export const proxyLogs = sqliteTable('proxy_logs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   routeId: integer('route_id'),

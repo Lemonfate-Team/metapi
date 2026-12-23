@@ -31,7 +31,7 @@ describe('schema artifact generator', () => {
   it('resolves generated dialect artifacts from the Bundle root', () => {
     expect(resolveGeneratedArtifactPath('mysql.bootstrap.sql', {
       METAPI_RELEASE_ROOT: '/app/runtime/releases/1.2.3',
-    })).toBe('/app/runtime/releases/1.2.3/dist/server/db/generated/mysql.bootstrap.sql');
+    })).toBe(resolve('/app/runtime/releases/1.2.3/dist/server/db/generated/mysql.bootstrap.sql'));
   });
 
   it('generates bootstrap sql for mysql and postgres from the contract', () => {
@@ -40,6 +40,10 @@ describe('schema artifact generator', () => {
     expect(artifacts.mysqlBootstrap).toContain('CREATE TABLE IF NOT EXISTS `sites`');
     expect(artifacts.mysqlBootstrap).toContain('CREATE TABLE IF NOT EXISTS `site_disabled_models`');
     expect(artifacts.postgresBootstrap).toContain('CREATE TABLE IF NOT EXISTS "account_tokens"');
+    for (const sql of [artifacts.mysqlBootstrap, artifacts.postgresBootstrap]) {
+      expect(sql).toContain('fingerprint_targets_channel_model_unique');
+      expect(sql).toContain('fingerprint_runs_target_id_idx');
+    }
     expect(artifacts.mysqlBootstrap).toContain('`snapshot_key` TEXT NOT NULL');
     expect(artifacts.postgresBootstrap).toContain('"snapshot_key" TEXT NOT NULL');
     expect(artifacts.postgresBootstrap).toContain('"token_group"');

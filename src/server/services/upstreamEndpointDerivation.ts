@@ -12,6 +12,8 @@ import type { DownstreamFormat } from '../transformers/shared/normalized.js';
 
 export type EndpointPreference = DownstreamFormat | 'responses';
 export type EndpointDerivationHints = {
+  /** Read-only diagnostics must not issue additional pricing/discovery requests. */
+  skipCatalogLookup?: boolean;
   oauthProvider?: string | null;
   requestKind?: 'default' | 'responses-compact' | 'claude-count-tokens';
   requiresNativeResponsesFileUrl?: boolean;
@@ -248,6 +250,7 @@ export async function resolveUpstreamEndpointCandidates(
     && sitePlatform !== 'gemini-cli'
   );
 
+  if (hints?.skipCatalogLookup) return finalizeCandidates(prioritizedPreferredEndpoints);
   try {
     const catalog = await fetchModelPricingCatalog({
       site: {

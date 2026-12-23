@@ -1,0 +1,49 @@
+.fp-page, .fp-form, .fp-history {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.fp-page strong, .fp-label, .fp-history strong { color: var(--color-text-primary); }
+.fp-form, .fp-details { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.fp-schedule { padding: 16px 20px; }
+.fp-heading { margin: 24px 0 10px; font-size: 15px; }
+.fp-line, .fp-actions, .fp-check { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fp-line { justify-content: space-between; }
+.fp-actions .btn { font-size: 13px; }
+.fp-check { cursor: pointer; }
+.fp-check input, .fp-page input[type='checkbox'] {
+  accent-color: var(--color-primary);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+.fp-label { display: block; font-weight: 600; margin-bottom: 6px; }
+.fp-note { color: var(--color-text-muted); font-size: 12px; margin: 4px 0 0; }
+.fp-cost { margin-top: 12px; }
+.fp-text {
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  width: 100%;
+}
+.fp-table { overflow-x: auto; }
+.fp-table .data-table td { white-space: normal; min-width: 110px; }
+.fp-table .data-table td:first-child { min-width: 170px; }
+.fp-table .data-table td:nth-child(5) { min-width: 52px; text-align: center; }
+.fp-table .data-table td:last-child { width: 1%; white-space: nowrap; }
+.fp-table .fp-actions { flex-wrap: nowrap; }
+.fp-table tr:last-child td { border-bottom: none; }
+.fp-history { border-bottom: 1px solid var(--color-border-light); }
+.fp-history summary { cursor: pointer; padding: 14px 0; }
+.fp-history summary .badge { margin-right: 6px; }
+.fp-details { gap: 8px; padding: 14px; background: var(--color-bg); border-radius: var(--radius-sm); margin-bottom: 14px; }
+.fp-details .fp-line { font-variant-numeric: tabular-nums; }
+.fp-form .modern-select.is-open { margin-bottom: 230px; }
+@media (max-width: 768px) {
+  .fp-schedule { padding: 14px; }
+  .fp-actions { gap: 8px; }
+  .fp-actions .btn { min-height: 36px; }
+}

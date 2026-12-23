@@ -1,4 +1,8 @@
 import type { CheckinDetection } from '../shared/checkinDetection.js';
+import type {
+  FingerprintCatalogue, FingerprintOption, FingerprintRun, FingerprintSchedule,
+  FingerprintSelection, FingerprintSettings, FingerprintTarget,
+} from '../shared/fingerprint.js';
 import { clearAuthSession, getAuthToken } from "./authSession.js";
 
 type BufferLike = {
@@ -826,6 +830,21 @@ export type SiteCheckinPreset = {
 };
 
 export const api = {
+  getFingerprintOptions: () => request<FingerprintOption[]>('/api/fingerprint/options'),
+  getFingerprintCatalogue: () => request<FingerprintCatalogue>('/api/fingerprint/catalogue', { timeoutMs: 240_000 }),
+  getFingerprintTargets: () => request<FingerprintTarget[]>('/api/fingerprint/targets'),
+  addFingerprintTarget: (input: FingerprintSelection & FingerprintSettings) =>
+    request<{ id: number }>('/api/fingerprint/targets', { method: 'POST', body: JSON.stringify(input) }),
+  updateFingerprintTarget: (id: number, changes: Partial<FingerprintSettings>) =>
+    request<{ id: number }>('/api/fingerprint/targets/' + id, { method: 'PUT', body: JSON.stringify(changes) }),
+  deleteFingerprintTarget: (id: number) => request<{ id: number }>('/api/fingerprint/targets/' + id, { method: 'DELETE' }),
+  runFingerprintTarget: (id: number) => request<{ runId: number }>('/api/fingerprint/targets/' + id + '/run', { method: 'POST' }),
+  getFingerprintRuns: (targetId?: number, before?: number) =>
+    request<FingerprintRun[]>('/api/fingerprint/runs' + buildQueryString({ targetId, before })),
+  getFingerprintSchedule: () => request<FingerprintSchedule>('/api/fingerprint/schedule'),
+  updateFingerprintSchedule: (input: Omit<FingerprintSchedule, 'timeZone'>) =>
+    request<FingerprintSchedule>('/api/fingerprint/schedule', { method: 'PUT', body: JSON.stringify(input) }),
+
   // Sites
   getSites: () => request("/api/sites"),
   detectSiteCheckin: (siteId: number) =>

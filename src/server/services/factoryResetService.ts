@@ -25,6 +25,8 @@ type PreservedInfrastructureState = {
 
 async function clearAllBusinessData() {
   await db.transaction(async (tx) => {
+    await tx.delete(schema.fingerprintRuns).run();
+    await tx.delete(schema.fingerprintTargets).run();
     await tx.delete(schema.routeChannels).run();
     await tx.delete(schema.tokenModelAvailability).run();
     await tx.delete(schema.modelAvailability).run();

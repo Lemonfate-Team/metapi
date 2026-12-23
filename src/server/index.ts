@@ -25,6 +25,8 @@ import { eventsRoutes } from './routes/api/events.js';
 import { taskRoutes } from './routes/api/tasks.js';
 import { testRoutes } from './routes/api/test.js';
 import { monitorRoutes } from './routes/api/monitor.js';
+import { fingerprintRoutes } from './routes/api/fingerprint.js';
+import { startFingerprintScheduler, stopFingerprintScheduler } from './services/fingerprint/scheduler.js';
 import { downstreamApiKeysRoutes } from './routes/api/downstreamApiKeys.js';
 import { oauthRoutes } from './routes/api/oauth.js';
 import { siteAnnouncementsRoutes } from './routes/api/siteAnnouncements.js';
@@ -230,6 +232,7 @@ await app.register(updateCenterRoutes);
 await app.register(taskRoutes);
 await app.register(testRoutes);
 await app.register(monitorRoutes);
+await app.register(fingerprintRoutes);
 await app.register(downstreamApiKeysRoutes);
 await app.register(oauthRoutes);
 
@@ -266,6 +269,7 @@ if (existsSync(webDir)) {
 
 // Start scheduler
 await startScheduler();
+await startFingerprintScheduler();
 await reloadBackupWebdavScheduler();
 startSiteAnnouncementPolling();
 startModelAvailabilityProbeScheduler();
@@ -284,6 +288,7 @@ try {
 setLegacyProxyLogRetentionFallbackEnabled(!config.logCleanupConfigured);
 startProxyFileRetentionService();
 app.addHook('onClose', async () => {
+  stopFingerprintScheduler();
   stopSiteAnnouncementPolling();
   stopUpdateCenterPolling();
   stopProxyFileRetentionService();
