@@ -1,3 +1,24 @@
+export const FINGERPRINT_DEFAULTS = Object.freeze({
+  enabled: true,
+  scheduleEnabled: false,
+  cron: '0 3 * * *',
+  sampleCount: 3,
+  timeoutMs: 120000,
+  confidenceThreshold: 0.9,
+  alertStreak: 2,
+  retentionDays: 90,
+});
+
+export const FINGERPRINT_LIMITS = Object.freeze({
+  sampleCount: Object.freeze({ min: 1, max: 3 }),
+  timeoutMs: Object.freeze({ min: 5000, max: 600000 }),
+  confidenceThreshold: Object.freeze({ min: 0.5, max: 1 }),
+  alertStreak: Object.freeze({ min: 1, max: 10 }),
+  retentionDays: Object.freeze({ min: 1, max: 365 }),
+  noteMaxLength: 500,
+  cronMaxLength: 100,
+});
+
 export function matchExpected(model, models, override = null) {
   if (override !== null) return models.find(row => row.id === override)?.id ?? null;
   const normalize = (name) => name.trim().toLowerCase();

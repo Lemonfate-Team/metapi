@@ -43,6 +43,12 @@ describe('schema artifact generator', () => {
     for (const sql of [artifacts.mysqlBootstrap, artifacts.postgresBootstrap]) {
       expect(sql).toContain('fingerprint_targets_channel_model_unique');
       expect(sql).toContain('fingerprint_runs_target_id_idx');
+      expect(sql).toContain('sample_count_override');
+      expect(sql).toContain('timeout_ms_override');
+      expect(sql).toContain('confidence_threshold_override');
+      expect(sql).toContain('alert_streak_override');
+      expect(sql).toContain('note');
+      expect(sql).toContain('enabled');
     }
     expect(artifacts.mysqlBootstrap).toContain('`snapshot_key` TEXT NOT NULL');
     expect(artifacts.postgresBootstrap).toContain('"snapshot_key" TEXT NOT NULL');

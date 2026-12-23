@@ -259,6 +259,12 @@ export const fingerprintTargets = sqliteTable('fingerprint_targets', {
   unitId: integer('unit_id'),
   expectedOverride: text('expected_override'),
   scheduled: integer('scheduled', { mode: 'boolean' }).notNull().default(false),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  sampleCountOverride: integer('sample_count_override'),
+  timeoutMsOverride: integer('timeout_ms_override'),
+  confidenceThresholdOverride: real('confidence_threshold_override'),
+  alertStreakOverride: integer('alert_streak_override'),
+  note: text('note'),
   revision: integer('revision').notNull().default(1),
 }, (table) => ({
   channelModel: uniqueIndex('fingerprint_targets_channel_model_unique').on(table.channelId, table.actualModel),

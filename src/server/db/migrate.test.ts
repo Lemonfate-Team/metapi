@@ -648,4 +648,73 @@ describe('sqlite migrate bootstrap', () => {
     expect(runMigrate).toHaveBeenCalledTimes((retryBudget ?? 0) + 1);
     expect(closeSqlite).toHaveBeenCalledTimes(1);
   });
+
+  it('upgrades fingerprint_targets from 0031 to 0032 idempotently while preserving targets and runs', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'metapi-migrate-fp-0032-'));
+    const dbPath = join(dataDir, 'hub.db');
+    const sqlite = new Database(dbPath);
+    const journalEntries = readMigrationJournalEntries();
+    const upTo0031 = journalEntries.filter(entry => entry.tag <= '0031_fingerprint_verification');
+
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
+        id SERIAL PRIMARY KEY,
+        hash text NOT NULL,
+        created_at numeric
+      )
+    `);
+    const insertMigration = sqlite.prepare('INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)');
+    for (const entry of upTo0031) {
+      const sqlText = readFileSync(resolve(migrationsDir, `${entry.tag}.sql`), 'utf8');
+      for (const stmt of sqlText.split('--> statement-breakpoint').map(s => s.trim()).filter(Boolean)) {
+        sqlite.exec(stmt);
+      }
+      insertMigration.run(createHash('sha256').update(sqlText).digest('hex'), Number(entry.when));
+    }
+
+    sqlite.prepare(`INSERT INTO sites (name, url, platform) VALUES ('fp-site', 'https://fp.invalid', 'openai')`).run();
+    sqlite.prepare(`INSERT INTO accounts (site_id, access_token, api_token) VALUES (1, 'access-tok', 'tok')`).run();
+    sqlite.prepare(`INSERT INTO token_routes (model_pattern) VALUES ('alpha')`).run();
+    sqlite.prepare(`INSERT INTO route_channels (route_id, account_id) VALUES (1, 1)`).run();
+    sqlite.prepare(`
+      INSERT INTO fingerprint_targets (channel_id, requested_model, actual_model, site_id, account_id, scheduled)
+      VALUES (1, 'alpha', 'alpha', 1, 1, 1)
+    `).run();
+    sqlite.prepare(`
+      INSERT INTO fingerprint_runs (target_id, channel_id, site_id, account_id, actual_model, trigger, status, streak, alert, created_at)
+      VALUES (1, 1, 1, 1, 'alpha', 'manual', 'suspected', 2, 'sent', '2026-12-01T00:00:00.000Z')
+    `).run();
+    sqlite.close();
+
+    process.env.DATA_DIR = dataDir;
+    process.env.DB_TYPE = 'sqlite';
+    process.env.DB_URL = '';
+    vi.resetModules();
+    const migrateModule = await import('./migrate.js');
+    migrateModule.runSqliteMigrations();
+
+    const verified = new Database(dbPath);
+    const targetRow = verified.prepare('SELECT * FROM fingerprint_targets WHERE id = 1').get() as Record<string, unknown>;
+    expect(targetRow).toMatchObject({
+      id: 1,
+      requested_model: 'alpha',
+      scheduled: 1,
+      enabled: 1,
+      sample_count_override: null,
+      timeout_ms_override: null,
+      confidence_threshold_override: null,
+      alert_streak_override: null,
+      note: null,
+    });
+    const runs = verified.prepare('SELECT * FROM fingerprint_runs').all() as Array<Record<string, unknown>>;
+    expect(runs).toEqual([expect.objectContaining({ id: 1, alert: 'sent', status: 'suspected', streak: 2 })]);
+    verified.close();
+
+    // Idempotent second run
+    migrateModule.runSqliteMigrations();
+    const rechecked = new Database(dbPath);
+    expect(rechecked.prepare('SELECT COUNT(*) AS count FROM fingerprint_targets').get()).toEqual({ count: 1 });
+    expect(rechecked.prepare('SELECT COUNT(*) AS count FROM fingerprint_runs').get()).toEqual({ count: 1 });
+    rechecked.close();
+  });
 });

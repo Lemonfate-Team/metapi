@@ -18,10 +18,9 @@ make small, consistent changes without re-learning the codebase each time.
 
 - `src/server/routes/**` are adapters, not owners. Route files may register
   Fastify endpoints, parse request context, and delegate. They must not own
-  protocol conversion, retry policy, stream lifecycle, billing, or
-  persistence.
-- If a helper is imported by anything outside one route file, it does not
-  belong under `src/server/routes/proxy/`.
+  protocol conversion, retry policy, stream lifecycle, billing, or persistence.
+- If a helper is imported by anything outside one route file, it does not belong
+  under `src/server/routes/proxy/`.
 - `src/server/proxy-core/**` owns proxy orchestration. Endpoint fallback should
   flow through `executeEndpointFlow()`. Channel/session bookkeeping should flow
   through `sharedSurface.ts`.
@@ -49,8 +48,7 @@ make small, consistent changes without re-learning the codebase each time.
   schema, update SQLite migration history, and regenerate checked-in schema
   artifacts together.
 - Cross-dialect bootstrap and upgrade SQL must be generated from the schema
-  contract. Do not hand-write new MySQL/Postgres schema patches in feature
-  code.
+  contract. Do not hand-write new MySQL/Postgres schema patches in feature code.
 - Legacy schema compatibility is temporary and spec-owned. Additive startup
   shims should stay narrow and trace back to a feature compatibility spec.
 
@@ -72,3 +70,29 @@ make small, consistent changes without re-learning the codebase each time.
   the same area so the rule becomes executable.
 - Keep local planning files under `docs/plans/`. They are intentionally ignored
   by git and should not be treated as published documentation.
+
+## Project Product And Feature Rules
+
+- Product scope is defined by `PRD.md`; technical ownership and contracts are
+  defined by `TECH_DESIGN.md`. Chat references, screenshots, and attachments
+  provide context and do not independently become requirements.
+- Fingerprint contracts belong in `src/shared/fingerprint.d.ts`; policy and
+  orchestration belong in `src/server/services/fingerprint/`. Routes validate
+  and delegate. Keep configuration merging and alert decisions out of routes.
+- Keep Dubias sample limits honest: `lmfpd-sdk` supports at most three
+  challenges, and confidence requires three complete responses. Never infer a
+  confidence result from incomplete samples.
+- Fingerprint data and logs must be redacted. Never commit tokens, passwords,
+  PATs, cookies, complete prompts/responses, or replayable authentication data.
+- Fingerprint mismatch alerts are stored and shown in the page only. Do not add
+  email, webhook, or other notification sends; preserve legacy alert history.
+- A schema change must synchronize Drizzle, SQLite migrations, and generated
+  schema artifacts. Generate cross-dialect SQL through the schema contract.
+- Brand values come from the single `BrandConfig`; do not duplicate brand
+  constants in pages, styles, or services. Keep branded updater writes blocked
+  and preserve the health and existing API contracts.
+- For fingerprint UI, reuse shared responsive primitives and keep complex
+  settings/target panels in the fingerprint domain folder. Save errors must
+  preserve user input and explain the server response.
+- Before finishing feature work, run type checks, relevant tests, builds, and
+  `npm run repo:drift-check`.

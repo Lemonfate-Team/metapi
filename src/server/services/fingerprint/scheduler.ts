@@ -1,32 +1,59 @@
 import cron, { type ScheduledTask } from 'node-cron';
-import { asc, eq } from 'drizzle-orm';
-import type { FingerprintSchedule } from '../../../shared/fingerprint.js';
+import { and, asc, eq } from 'drizzle-orm';
+import type {
+  FingerprintGlobalSettings,
+  FingerprintGlobalSettingsInput,
+  FingerprintSchedule,
+  FingerprintSettingsResponse,
+} from '../../../shared/fingerprint.js';
 import { db, schema } from '../../db/index.js';
-import { upsertSetting } from '../../db/upsertSetting.js';
 import { getResolvedTimeZone } from '../localTimeService.js';
 import { cleanupFingerprintRuns, recoverInterruptedFingerprintRuns, startFingerprintRun } from './fingerprintService.js';
+import { getFingerprintCatalogueStatus } from './reference.js';
+import { getFingerprintSettings, isValidFingerprintCron, updateFingerprintSettings } from './settings.js';
 import { FingerprintError } from './targets.js';
 
-const KEY = 'fingerprint_schedule';
-const DEFAULT_CRON = '0 3 * * *';
 let task: ScheduledTask | undefined;
 let retention: ScheduledTask | undefined;
+let starting: Promise<void> | undefined;
 let sweeping = false;
 let generation = 0;
 
-function validCron(expr: unknown): expr is string {
-  return typeof expr === 'string' && expr.length <= 100 && expr.split(/\s+/).length === 5
-    && !/\/0+(?:\D|$)/.test(expr) && cron.validate(expr);
+function applyScheduleFromSettings(settings: FingerprintGlobalSettings) {
+  generation++;
+  task?.destroy();
+  task = undefined;
+  if (settings.enabled && settings.scheduleEnabled && isValidFingerprintCron(settings.cron)) {
+    task = cron.schedule(settings.cron, async () => {
+      await runScheduledFingerprintSweep().catch(() => console.warn('[fingerprint] 巡检任务执行失败'));
+    });
+  }
+}
+
+export async function getFingerprintSettingsSnapshot(): Promise<FingerprintSettingsResponse> {
+  const [settings, catalogue] = await Promise.all([
+    getFingerprintSettings(),
+    getFingerprintCatalogueStatus(),
+  ]);
+  return { settings, timeZone: getResolvedTimeZone(), catalogue };
+}
+
+export async function saveFingerprintGlobalSettings(
+  input: FingerprintGlobalSettingsInput,
+): Promise<FingerprintSettingsResponse> {
+  const settings = await updateFingerprintSettings(input);
+  applyScheduleFromSettings(settings);
+  const catalogue = await getFingerprintCatalogueStatus();
+  return { settings, timeZone: getResolvedTimeZone(), catalogue };
 }
 
 export async function getFingerprintSchedule(): Promise<FingerprintSchedule> {
-  const row = await db.select().from(schema.settings).where(eq(schema.settings.key, KEY)).get();
-  const timeZone = getResolvedTimeZone();
-  try {
-    const stored = JSON.parse(row?.value || 'null');
-    if (validCron(stored?.cron)) return { enabled: stored.enabled === true, cron: stored.cron, timeZone };
-  } catch { /* A malformed persisted schedule must not enable paid calls. */ }
-  return { enabled: false, cron: DEFAULT_CRON, timeZone };
+  const settings = await getFingerprintSettings();
+  return {
+    enabled: settings.enabled && settings.scheduleEnabled,
+    cron: settings.cron,
+    timeZone: getResolvedTimeZone(),
+  };
 }
 
 export async function runScheduledFingerprintSweep() {
@@ -34,10 +61,12 @@ export async function runScheduledFingerprintSweep() {
   sweeping = true;
   const version = generation;
   try {
-    if (!(await getFingerprintSchedule()).enabled) return;
+    const settings = await getFingerprintSettings();
+    if (!settings.enabled || !settings.scheduleEnabled) return;
     const targets = schema.fingerprintTargets;
     const selected = await db.select({ id: targets.id }).from(targets)
-      .where(eq(targets.scheduled, true)).orderBy(asc(targets.id)).all();
+      .where(and(eq(targets.scheduled, true), eq(targets.enabled, true)))
+      .orderBy(asc(targets.id)).all();
     for (const { id } of selected) {
       if (version !== generation) break;
       try {
@@ -52,29 +81,39 @@ export async function runScheduledFingerprintSweep() {
   }
 }
 
-function applySchedule(schedule: FingerprintSchedule) {
-  generation++;
-  task?.destroy();
-  task = schedule.enabled ? cron.schedule(schedule.cron, async () => {
-    await runScheduledFingerprintSweep().catch(() => console.warn('[fingerprint] 巡检任务执行失败'));
-  }) : undefined;
-}
-
-export async function updateFingerprintSchedule(input: Omit<FingerprintSchedule, 'timeZone'>) {
-  if (!validCron(input.cron)) throw new FingerprintError('请输入有效的五段 Cron 表达式');
-  await upsertSetting(KEY, input);
-  const schedule = await getFingerprintSchedule();
-  applySchedule(schedule);
-  return schedule;
-}
-
-export async function startFingerprintScheduler() {
-  await recoverInterruptedFingerprintRuns();
-  await cleanupFingerprintRuns();
-  applySchedule(await getFingerprintSchedule());
-  retention = cron.schedule('15 4 * * *', async () => {
-    await cleanupFingerprintRuns().catch(() => console.warn('[fingerprint] 历史清理失败'));
+export async function updateFingerprintSchedule(input: Omit<FingerprintSchedule, 'timeZone'>): Promise<FingerprintSchedule> {
+  if (!isValidFingerprintCron(input.cron)) throw new FingerprintError('请输入有效的五段 Cron 表达式');
+  const current = await getFingerprintSettings();
+  const snapshot = await saveFingerprintGlobalSettings({
+    enabled: current.enabled,
+    scheduleEnabled: input.enabled,
+    cron: input.cron.trim(),
+    sampleCount: current.sampleCount,
+    timeoutMs: current.timeoutMs,
+    confidenceThreshold: current.confidenceThreshold,
+    alertStreak: current.alertStreak,
+    retentionDays: current.retentionDays,
   });
+  return {
+    enabled: snapshot.settings.enabled && snapshot.settings.scheduleEnabled,
+    cron: snapshot.settings.cron,
+    timeZone: snapshot.timeZone,
+  };
+}
+
+export function startFingerprintScheduler(): Promise<void> {
+  starting ??= (async () => {
+    await recoverInterruptedFingerprintRuns();
+    await cleanupFingerprintRuns();
+    applyScheduleFromSettings(await getFingerprintSettings());
+    retention?.destroy();
+    retention = cron.schedule('15 4 * * *', async () => {
+      await cleanupFingerprintRuns().catch(() => console.warn('[fingerprint] 历史清理失败'));
+    });
+  })().finally(() => {
+    starting = undefined;
+  });
+  return starting;
 }
 
 export function stopFingerprintScheduler() {

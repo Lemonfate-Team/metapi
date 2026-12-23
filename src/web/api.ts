@@ -1,7 +1,16 @@
 import type { CheckinDetection } from '../shared/checkinDetection.js';
 import type {
-  FingerprintCatalogue, FingerprintOption, FingerprintRun, FingerprintSchedule,
-  FingerprintSelection, FingerprintSettings, FingerprintTarget,
+  FingerprintCatalogue,
+  FingerprintCatalogueRefreshResult,
+  FingerprintEffectiveSettings,
+  FingerprintGlobalSettingsInput,
+  FingerprintOption,
+  FingerprintRun,
+  FingerprintSchedule,
+  FingerprintSettingsResponse,
+  FingerprintTarget,
+  FingerprintTargetCreateInput,
+  FingerprintTargetUpdateInput,
 } from '../shared/fingerprint.js';
 import { clearAuthSession, getAuthToken } from "./authSession.js";
 
@@ -832,10 +841,20 @@ export type SiteCheckinPreset = {
 export const api = {
   getFingerprintOptions: () => request<FingerprintOption[]>('/api/fingerprint/options'),
   getFingerprintCatalogue: () => request<FingerprintCatalogue>('/api/fingerprint/catalogue', { timeoutMs: 240_000 }),
+  refreshFingerprintCatalogue: () =>
+    request<FingerprintCatalogueRefreshResult>('/api/fingerprint/catalogue/refresh', {
+      method: 'POST',
+      timeoutMs: 240_000,
+    }),
+  getFingerprintSettings: () => request<FingerprintSettingsResponse>('/api/fingerprint/settings'),
+  updateFingerprintSettings: (input: FingerprintGlobalSettingsInput) =>
+    request<FingerprintSettingsResponse>('/api/fingerprint/settings', { method: 'PUT', body: JSON.stringify(input) }),
   getFingerprintTargets: () => request<FingerprintTarget[]>('/api/fingerprint/targets'),
-  addFingerprintTarget: (input: FingerprintSelection & FingerprintSettings) =>
+  getFingerprintTargetEffectiveSettings: (id: number) =>
+    request<FingerprintEffectiveSettings>('/api/fingerprint/targets/' + id + '/effective-settings'),
+  addFingerprintTarget: (input: FingerprintTargetCreateInput) =>
     request<{ id: number }>('/api/fingerprint/targets', { method: 'POST', body: JSON.stringify(input) }),
-  updateFingerprintTarget: (id: number, changes: Partial<FingerprintSettings>) =>
+  updateFingerprintTarget: (id: number, changes: FingerprintTargetUpdateInput) =>
     request<{ id: number }>('/api/fingerprint/targets/' + id, { method: 'PUT', body: JSON.stringify(changes) }),
   deleteFingerprintTarget: (id: number) => request<{ id: number }>('/api/fingerprint/targets/' + id, { method: 'DELETE' }),
   runFingerprintTarget: (id: number) => request<{ runId: number }>('/api/fingerprint/targets/' + id + '/run', { method: 'POST' }),

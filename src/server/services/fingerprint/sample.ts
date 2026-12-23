@@ -1,5 +1,5 @@
 import { parseNumbers, type Challenge } from 'lmfpd-sdk';
-import type { FingerprintSample } from '../../../shared/fingerprint.js';
+import { FINGERPRINT_DEFAULTS, FINGERPRINT_LIMITS, type FingerprintSample } from '../../../shared/fingerprint.js';
 import { readRuntimeResponseText } from '../../proxy-core/executors/types.js';
 import { buildUpstreamUrl } from '../../proxy-core/orchestration/upstreamRequest.js';
 import { collectResponsesFinalPayloadFromSseText, looksLikeResponsesSseText } from '../../proxy-core/runtime/responsesSseFinal.js';
@@ -49,17 +49,27 @@ function readAnswer(raw: string, model: string) {
   return answer.toolCalls.length ? null : answer.content;
 }
 
-export async function collectSample(pin: Pinned, challenge: Challenge): Promise<{ summary: FingerprintSample; text: string }> {
+export async function collectSample(
+  pin: Pinned,
+  challenge: Challenge,
+  timeoutMs: number = FINGERPRINT_DEFAULTS.timeoutMs,
+): Promise<{ summary: FingerprintSample; text: string }> {
   const { selected, endpoint, oauth, baseUrl, providerHeaders, channelProxyUrl } = pin;
   const { actualModel, site, tokenValue } = selected;
   const started = Date.now();
   const expected = challenge.expected_count;
+  const effectiveTimeoutMs = typeof timeoutMs === 'number'
+    && Number.isSafeInteger(timeoutMs)
+    && timeoutMs >= FINGERPRINT_LIMITS.timeoutMs.min
+    && timeoutMs <= FINGERPRINT_LIMITS.timeoutMs.max
+    ? timeoutMs
+    : FINGERPRINT_DEFAULTS.timeoutMs;
   const failure = (reason: string, status: FingerprintSample['status'] = 'failed', count = 0) => ({
     text: '', summary: { status, expected, count, latencyMs: Date.now() - started, reason },
   });
   const lease = await proxyChannelCoordinator.acquireSiteLease({ siteId: site.id, maxConcurrency: site.maxConcurrency });
   if (lease.status === 'timeout') return failure('站点并发等待超时');
-  const signal = AbortSignal.timeout(120_000);
+  const signal = AbortSignal.timeout(effectiveTimeoutMs);
   try {
     const request = buildUpstreamEndpointRequest({
       endpoint, modelName: actualModel, stream: false, tokenValue, oauthProvider: oauth?.provider,
