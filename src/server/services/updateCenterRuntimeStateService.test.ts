@@ -1,3 +1,5 @@
+import { normalizePending } from '../../../scripts/runtime/runtime-state.mjs';
+import { RELEASE_NODE_MAJOR } from '../../../scripts/runtime/update-contract.mjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,11 +11,9 @@ import {
   loadUpdateCenterPendingState,
   observeUpdateCenterPendingState,
   loadUpdateCenterRuntimeState,
-  normalizeUpdateCenterPendingState,
   patchUpdateCenterRuntimeState,
   readUpdateCenterPointer,
   saveUpdateCenterPendingState,
-  saveUpdateCenterRuntimeState,
 } from './updateCenterRuntimeStateService.js';
 
 const readonly = vi.hoisted(() => ({ root: '' }));
@@ -46,7 +46,7 @@ describe('updateCenterRuntimeStateService', () => {
 
   it('writes state atomically and preserves normalized update metadata', async () => {
     const root = await tempRoot();
-    await saveUpdateCenterRuntimeState({
+    await patchUpdateCenterRuntimeState({
       updateState: 'restarting',
       currentVersion: '1.3.0',
       restartPending: true,
@@ -102,7 +102,7 @@ describe('updateCenterRuntimeStateService', () => {
       channel: 'stable',
       platform: 'linux',
       arch: process.arch === 'arm64' ? 'arm64' : 'amd64',
-      nodeMajor: 25,
+      nodeMajor: RELEASE_NODE_MAJOR,
       entrypoint: 'dist/server/index.js',
       migrationEntrypoint: 'dist/server/db/migrate.js',
     }));
@@ -124,7 +124,7 @@ describe('updateCenterRuntimeStateService', () => {
       channel: 'stable',
       platform: 'linux',
       arch: process.arch === 'arm64' ? 'arm64' : 'amd64',
-      nodeMajor: 25,
+      nodeMajor: RELEASE_NODE_MAJOR,
       entrypoint: 'dist/server/index.js',
       migrationEntrypoint: 'dist/server/db/migrate.js',
     }));
@@ -144,15 +144,15 @@ describe('updateCenterRuntimeStateService', () => {
       updatedAt: '2026-09-04T00:00:00.000Z',
       reason: 'install',
     };
-    expect(normalizeUpdateCenterPendingState(base)).toMatchObject({ schemaVersion: 1, rollbackBudget: 1 });
-    expect(normalizeUpdateCenterPendingState({ ...base, schemaVersion: '1' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, reason: 'unknown' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, rollbackBudget: '1' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, previousVersion: undefined })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, targetVersion: '1.2.3+build.1' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, createdAt: '' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, updatedAt: 'not-a-timestamp' })).toBeNull();
-    expect(normalizeUpdateCenterPendingState({ ...base, rollbackBudget: 2 })).toBeNull();
+    expect(normalizePending(base)).toMatchObject({ schemaVersion: 1, rollbackBudget: 1 });
+    expect(normalizePending({ ...base, schemaVersion: '1' })).toBeNull();
+    expect(normalizePending({ ...base, reason: 'unknown' })).toBeNull();
+    expect(normalizePending({ ...base, rollbackBudget: '1' })).toBeNull();
+    expect(normalizePending({ ...base, previousVersion: undefined })).toBeNull();
+    expect(normalizePending({ ...base, targetVersion: '1.2.3+build.1' })).toBeNull();
+    expect(normalizePending({ ...base, createdAt: '' })).toBeNull();
+    expect(normalizePending({ ...base, updatedAt: 'not-a-timestamp' })).toBeNull();
+    expect(normalizePending({ ...base, rollbackBudget: 2 })).toBeNull();
   });
 
   it('removes a corrupted pending file instead of retrying it forever', async () => {

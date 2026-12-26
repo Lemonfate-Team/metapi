@@ -1,9 +1,8 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import { createRouteApp, migrateTestDb } from '../../test-fixtures/tempDb.js';
+import { withConfig } from '../../test-fixtures/withConfig.js';
+import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.fn();
 const undiciAgentCtorMock = vi.fn();
@@ -65,32 +64,25 @@ describe('oauth routes', { timeout: 15_000 }, () => {
   let schema: DbModule['schema'];
   let rebuildRoutesOnly: RouteRefreshWorkflowModule['rebuildRoutesOnly'];
   let config: typeof import('../../config.js').config;
-  let dataDir = '';
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'metapi-oauth-routes-'));
-    process.env.DATA_DIR = dataDir;
     vi.resetModules();
 
-    await import('../../db/migrate.js');
-    const dbModule = await import('../../db/index.js');
+    ({ db, schema } = await migrateTestDb());
     const routesModule = await import('./oauth.js');
     const routeRefreshWorkflow = await import('../../services/routeRefreshWorkflow.js');
     const configModule = await import('../../config.js');
-    db = dbModule.db;
-    schema = dbModule.schema;
     rebuildRoutesOnly = routeRefreshWorkflow.rebuildRoutesOnly;
     config = configModule.config;
 
-    app = Fastify();
-    await app.register(routesModule.oauthRoutes);
+    app = await createRouteApp(routesModule.oauthRoutes);
   });
 
   beforeEach(async () => {
     fetchMock.mockReset();
     undiciAgentCtorMock.mockReset();
     undiciProxyAgentCtorMock.mockReset();
-    config.systemProxyUrl = '';
+    withConfig({ systemProxyUrl: '' });
     const { resetRequestRateLimitStore } = await import('../../middleware/requestRateLimit.js');
     const { resetOauthSensitiveRouteLimiterForTests } = await import('./oauth.js');
     resetRequestRateLimitStore();
@@ -107,9 +99,14 @@ describe('oauth routes', { timeout: 15_000 }, () => {
     invalidateSiteProxyCache();
   });
 
-  afterAll(async () => {
-    await app.close();
-    delete process.env.DATA_DIR;
+  it('shares the session write limit between manual callback and identity confirmation', async () => {
+    for (let i = 0; i < 30; i++) {
+      const result = await app.inject({ method: 'POST', url: '/api/oauth/sessions/test/manual-callback', payload: {} });
+      expect(result.statusCode).toBe(400);
+    }
+    const blocked = await app.inject({ method: 'POST', url: '/api/oauth/sessions/test/commit-identity' });
+    expect(blocked.statusCode).toBe(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
   });
 
   it('lists multi-provider oauth metadata', async () => {
@@ -938,6 +935,22 @@ describe('oauth routes', { timeout: 15_000 }, () => {
         idToken: reboundJwt,
       },
     });
+  });
+
+  it('reports an identity conflict while saving proxy settings', async () => {
+    const service = await import('../../services/oauth/service.js');
+    const { AccountUpdateConflictError } = await import('../../services/accountIdentityTransaction.js');
+    const update = vi.spyOn(service, 'updateOauthConnectionProxySettings')
+      .mockRejectedValueOnce(new AccountUpdateConflictError('账号身份已变更'));
+    try {
+      const result = await app.inject({
+        method: 'PATCH', url: '/api/oauth/connections/42/proxy', payload: { useSystemProxy: true },
+      });
+      expect(result.statusCode).toBe(409);
+      expect(result.json()).toEqual({ message: '账号身份已变更' });
+    } finally {
+      update.mockRestore();
+    }
   });
 
   it('updates oauth account proxy settings without starting reauthorization and refreshes route coverage', async () => {
@@ -4151,5 +4164,62 @@ describe('oauth routes', { timeout: 15_000 }, () => {
     expect(callbackResponse.json()).toMatchObject({
       message: expect.stringContaining('invalid oauth callback url'),
     });
+  });
+
+  it('supports beforeId cursor pagination and accountId lookup on GET /api/oauth/connections', async () => {
+    const site = await db.insert(schema.sites).values({
+      name: 'OAuth Cursor Site',
+      url: 'https://cursor.example.com',
+      platform: 'codex',
+    }).returning().get();
+
+    const a1 = await db.insert(schema.accounts).values({
+      siteId: site.id,
+      username: 'oauth-cursor-1',
+      accessToken: 'tok-1',
+      oauthProvider: 'codex',
+    }).returning().get();
+    const a2 = await db.insert(schema.accounts).values({
+      siteId: site.id,
+      username: 'oauth-cursor-2',
+      accessToken: 'tok-2',
+      oauthProvider: 'codex',
+    }).returning().get();
+    const a3 = await db.insert(schema.accounts).values({
+      siteId: site.id,
+      username: 'oauth-cursor-3',
+      accessToken: 'tok-3',
+      oauthProvider: 'codex',
+    }).returning().get();
+
+    const page1 = await app.inject({
+      method: 'GET',
+      url: '/api/oauth/connections?limit=1',
+    });
+    expect(page1.statusCode).toBe(200);
+    expect(page1.json().items.map((item: { accountId: number }) => item.accountId)).toEqual([a3.id]);
+
+    // Simulate concurrent deletion of a3 before fetching page 2 with beforeId=a3.id
+    await db.delete(schema.accounts).where(eq(schema.accounts.id, a3.id)).run();
+
+    const page2 = await app.inject({
+      method: 'GET',
+      url: `/api/oauth/connections?limit=1&beforeId=${a3.id}`,
+    });
+    expect(page2.statusCode).toBe(200);
+    expect(page2.json().items.map((item: { accountId: number }) => item.accountId)).toEqual([a2.id]);
+
+    const single = await app.inject({
+      method: 'GET',
+      url: `/api/oauth/connections?accountId=${a1.id}`,
+    });
+    expect(single.statusCode).toBe(200);
+    expect(single.json().items.map((item: { accountId: number }) => item.accountId)).toEqual([a1.id]);
+
+    const bad = await app.inject({
+      method: 'GET',
+      url: '/api/oauth/connections?beforeId=abc',
+    });
+    expect(bad.statusCode).toBe(400);
   });
 });

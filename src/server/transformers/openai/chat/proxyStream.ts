@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { isRecord } from '../../../shared/values.js';
 import { anthropicMessagesTransformer } from '../../anthropic/messages/index.js';
 import { createProxyStreamLifecycle } from '../../shared/protocolLifecycle.js';
 import { type DownstreamFormat, type ParsedSseEvent } from '../../shared/normalized.js';
@@ -84,7 +86,7 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
   };
 
   const hasMeaningfulChatAggregateOutput = (): boolean => {
-    if (input.downstreamFormat !== 'openai' || !chatAggregateState) return false;
+    if (!chatAggregateState) return false;
     for (const choice of chatAggregateState.choices.values()) {
       if (choice.content.length > 0) return true;
       if (choice.reasoning.length > 0) return true;
@@ -95,10 +97,7 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
 
   const hasMeaningfulNormalizedFinalOutput = (): boolean => {
     if (!terminalNormalizedFinal) return false;
-    const choices = Array.isArray(terminalNormalizedFinal.choices)
-      ? terminalNormalizedFinal.choices
-      : [];
-    if (choices.some((choice) => (
+    if (terminalNormalizedFinal.choices?.some((choice) => (
       choice.content.length > 0
       || choice.reasoningContent.length > 0
       || choice.toolCalls.some((toolCall) => toolCall.id || toolCall.name || toolCall.arguments)
@@ -201,8 +200,7 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
     }
 
     if (
-      input.downstreamFormat === 'openai'
-      && terminalResult.status !== 'failed'
+      terminalResult.status !== 'failed'
       && chatAggregateState
       && chatAggregateState.choices.size > 0
     ) {
@@ -219,10 +217,9 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
             finishReason: 'stop',
             toolCalls: [],
           }),
-        ).slice(-1)[0];
-        if (terminalChunk) {
-          emitLines([`data: ${JSON.stringify(terminalChunk)}\n\n`], { meaningful: true });
-        }
+        ).at(-1);
+        assert(terminalChunk);
+        emitLines([`data: ${JSON.stringify(terminalChunk)}\n\n`], { meaningful: true });
       }
     }
 
@@ -248,6 +245,11 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
         input.onParsedPayload?.(parsedPayload);
       }
       if (consumed.handled) {
+        if (eventBlock.event === 'error' || (parsedPayload as { type?: string } | null)?.type === 'error') {
+          markFailed(parsedPayload);
+          input.writeLines(consumed.lines);
+          return true;
+        }
         input.writeLines(consumed.lines);
         return consumed.done;
       }
@@ -263,24 +265,39 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
     }
 
     if (parsedPayload && typeof parsedPayload === 'object') {
-      const payloadType = typeof (parsedPayload as Record<string, unknown>).type === 'string'
-        ? String((parsedPayload as Record<string, unknown>).type)
-        : '';
-      const isFailurePayload = payloadType === 'response.failed' || payloadType === 'error';
+      const record = parsedPayload as Record<string, unknown>;
+      // Chat-compatible gateways may omit the type and emit just { error: { message } }.
+      const isFailurePayload = record.type === 'response.failed' || record.type === 'error'
+        || eventBlock.event === 'error' || isRecord(record.error);
       if (isFailurePayload) {
         markFailed(parsedPayload);
+        if (input.downstreamFormat === 'claude') {
+          const error = { type: 'api_error', message: terminalResult.errorMessage };
+          input.writeLines([`event: error\ndata: ${JSON.stringify({ type: 'error', error })}\n\n`]);
+          return true;
+        }
       }
-      const normalizedEvent = downstreamTransformer.transformStreamEvent(parsedPayload, streamContext, input.modelName);
-      if (input.downstreamFormat === 'openai' && chatAggregateState) {
+      const normalizedEvent = isFailurePayload
+        ? { finishReason: 'error', done: true }
+        : downstreamTransformer.transformStreamEvent(parsedPayload, streamContext, input.modelName);
+      const isTerminalErrorFinish = isFailurePayload || normalizedEvent.finishReason === 'error';
+      if (!isFailurePayload && normalizedEvent.finishReason === 'error') {
+        markFailed(parsedPayload);
+      }
+      if (chatAggregateState) {
         applyOpenAiChatStreamEvent(chatAggregateState, normalizedEvent);
       }
       emitLines(
         downstreamTransformer.serializeStreamEvent(normalizedEvent, streamContext, claudeContext),
         {
           meaningful: hasMeaningfulChatAggregateOutput(),
-          force: isFailurePayload,
+          force: isTerminalErrorFinish,
         },
       );
+      if (isTerminalErrorFinish) {
+        finalize();
+        return true;
+      }
       return input.downstreamFormat === 'claude' && claudeContext.doneSent;
     }
 
@@ -301,9 +318,7 @@ export function createChatProxyStreamSession(input: ChatProxyStreamSessionInput)
         input.onParsedPayload?.(payload);
       }
       if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-        const payloadType = typeof (payload as Record<string, unknown>).type === 'string'
-          ? String((payload as Record<string, unknown>).type)
-          : '';
+        const payloadType = (payload as Record<string, unknown>).type;
         if (payloadType === 'response.failed' || payloadType === 'error') {
           markFailed(payload);
         }

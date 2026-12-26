@@ -16,7 +16,7 @@ Metapi 是 AI API 聚合平台（New API、One API、OneHub 等）的元聚合�
 
 ### Prerequisites / 前置要求
 
-- Node.js 25+ / Node.js 25 或更高版本
+- Node.js 26+ / Node.js 26 或更高版本
 - npm or compatible package manager / npm 或兼容的包管理器
 
 ### Setup Steps / 设置步骤
@@ -98,13 +98,23 @@ npm run docs:preview     # Preview built docs / 预览构建的文档
 
 ### Testing / 测试
 
+本地安装依赖时自动启用 Git hook，也可运行 `npm run prepare`。设置 `METAPI_SKIP_GIT_HOOKS=1` 可临时禁用本次安装，已启用的 hook 仍会生效。各工作树共享 `core.hooksPath`，已有自定义路径会保留。提交时漂移检查读取整个工作树，changelog 片段只检查暂存内容。
+
+Run `npm run setup:worktree` first in a new worktree. It copies a missing `.env` from the main checkout, installs dependencies when needed and checks the native SQLite module. / 新工作树先运行 `npm run setup:worktree`。它从主检出补齐缺失的 `.env`，按需安装依赖，并检查 SQLite 原生模块。
+
+Setup and both scoped test commands check the Node.js major version against `.nvmrc`. On mismatch, switch with `fnm use` or `nvm use`, or run the printed `fnm exec` command, which keeps your original arguments. / 初始化和两个定向测试命令都会核对 `.nvmrc` 要求的 Node.js 主版本。不匹配时用 `fnm use`、`nvm use` 切换，或直接运行提示中的 `fnm exec` 命令（保留原有参数）。
+
 ```bash
-npm test                 # Run all tests / 运行所有测试
+npm run test:changed     # Since the merge base with origin/main / 按与 origin/main 的合并基点选测
+npm run test:related -- src/web/v2g/src/lib/utils.ts  # By source file / 按源文件选测
+npm run typecheck:web    # Example: web source changes / 示例：Web 源码改动
 npm run test:watch       # Run tests in watch mode / 监听模式运行测试
 npm run smoke:db         # Database smoke test (SQLite) / 数据库冒烟测试（SQLite）
 npm run smoke:db:mysql   # MySQL smoke test / MySQL 冒烟测试
 npm run smoke:db:postgres # PostgreSQL smoke test / PostgreSQL 冒烟测试
 ```
+
+Scoped tests default to two workers. Set `METAPI_TEST_WORKERS` to override. Pass Vitest options after a separate `--`, e.g. `npm run test:related -- src/web/v2g/src/lib/utils.ts -- --reporter=verbose`. / 定向测试默认使用两个 worker，可用 `METAPI_TEST_WORKERS` 调整。示例中第二个 `--` 后的参数原样传给 Vitest。
 
 ### Database / 数据库
 
@@ -120,20 +130,7 @@ npm run schema:generate  # Generate schema artifacts / 生成 schema 构件
 
 ## Project Structure / 项目结构
 
-```
-metapi/
-├── src/
-│   ├── server/          # Backend (Fastify) / 后端（Fastify）
-│   │   ├── routes/      # API routes / API 路由
-│   │   ├── services/    # Business logic / 业务逻辑
-│   │   ├── db/          # Database & ORM / 数据库与 ORM
-│   │   └── middleware/  # Middleware / 中间件
-│   ├── web/             # Frontend (React + Vite) / 前端（React + Vite）
-│   └── desktop/         # Electron desktop app / Electron 桌面应用
-├── docs/                # VitePress documentation / VitePress 文档
-├── drizzle/             # Database migrations / 数据库迁移
-└── scripts/             # Build & dev scripts / 构建与开发脚本
-```
+[Project structure](docs/en/project-structure.md) / [项目结构与文件放置规则](docs/project-structure.md)
 
 ## Pull Request Guidelines / Pull Request 指南
 
@@ -146,7 +143,6 @@ metapi/
 2. **Write tests** / **编写测试**
    - Add tests for new features / 为新功能添加测试
    - Update tests for behavior changes / 为行为变更更新测试
-   - Ensure all tests pass: `npm test` / 确保所有测试通过：`npm test`
 
 3. **Update documentation** / **更新文档**
    - Update README if adding user-facing features / 如果添加面向用户的功能，请更新 README
@@ -154,10 +150,11 @@ metapi/
    - Add JSDoc comments for new functions / 为新函数添加 JSDoc 注释
 
 4. **Run checks** / **运行检查**
-   - Documentation changes: `npm run docs:build` / 文档更改：`npm run docs:build`
-   - Code changes: `npm test && npm run build` / 代码更改：`npm test && npm run build`
-   - Database changes: `npm run smoke:db` / 数据库更改：`npm run smoke:db`
+   - In a new worktree, run `npm run setup:worktree` and resolve any Node.js version mismatch first. / 新工作树先运行 `npm run setup:worktree`，按提示解决 Node.js 版本不匹配。
+   - Run `npm run test:changed` or `npm run test:related -- <file>` plus the relevant type check. / 运行 `npm run test:changed` 或 `npm run test:related -- <文件>`，并按改动范围运行 `npm run typecheck:web`、`npm run typecheck:web:test`、`npm run typecheck:server` 或 `npm run typecheck:desktop`。
+   - Schema changes: use isolated databases for `npm run smoke:db` and the `test:schema:parity`, `test:schema:upgrade` and `test:schema:runtime` scripts. / schema 更改：使用隔离测试库补跑数据库冒烟、结构一致性、升级和运行时初始化检查。
    - Architecture / repo drift changes: `npm run repo:drift-check` / 架构与仓库漂移检查：`npm run repo:drift-check`
+   - List only targeted checks in the PR. Leave the full suite and builds to CI. / PR 验证部分只列定向检查，全量测试和构建交给 CI。
 
 5. **Follow code style** / **遵循代码风格**
    - Use TypeScript for type safety / 使用 TypeScript 确保类型安全

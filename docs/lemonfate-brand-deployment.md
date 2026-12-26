@@ -1,16 +1,22 @@
 # Lemonfate 品牌构建部署与回滚
 
-本指南适用于 Lemonfate 团队维护的 `brand-v1.4.0-r5`。上游业务代码固定于
-Metapi v1.4.0，Docker 镜像固定为：
+本指南适用于 Lemonfate 团队维护的 `brand-v1.4.1-r1`。上游业务代码固定于
+Metapi v1.4.1（提交 `61fb5ab9a9083d1b7d07f5dc68f0103416dda1a4`，运行环境升级至 Node.js 26 LTS），Docker 镜像固定为：
 
 ```text
-maocat823/lemonfate-metapi:brand-v1.4.0-r5
+maocat823/lemonfate-metapi:brand-v1.4.1-r1
 ```
 
 不要在生产 Compose 中使用 `latest-brand`。该可变标签只用于查看最新品牌构建。
 
 ## 当前构建要点
 
+- 上游已升级至 `v1.4.1` 并要求 **Node.js 26 LTS**；从 `1.4.0`（Node 25）升级必须重建 Docker 容器，不能走应用内升级。
+- 数据库迁移保持 `0031..0033` 品牌迁移不变，并将上游 `v1.4.1` 的 5 个增量迁移重编号顺延为
+  `0034_past_masque`、`0035_mushy_lilith`、`0036_even_genesis`、`0037_equal_elektra`、
+  `0038_proxy_video_task_owner`（共 39 条迁移记录），兼容线上 `brand-v1.4.0-r5` 数据库 floor。
+- `v1.4.1` 默认开启鉴权失败限流（管理 API 60/min、代理 API 120/min），未配置 `TRUSTED_PROXIES` 时忽略 `X-Forwarded-For`。
+  经由 Caddy（`172.18.0.1`）与 Cloudflare 反向代理时，建议在 `/metapi/.env` 按实际反代网段配置 `TRUSTED_PROXIES`，避免所有客户端共享同一限流来源 IP。
 - 更新中心仍为只读：`PUT /api/update-center/config`、`POST /api/update-center/check`、
   `POST /api/update-center/deploy`、`POST /api/update-center/rollback` 均返回
   `409 BRAND_BUILD_READ_ONLY`。
@@ -36,8 +42,8 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r5
    Web/Server 构建、amd64 OCI 归档和容器 smoke test 全部通过。
 2. 下载 `lemonfate-metapi-brand-<sha>-amd64` artifact 到本机。
 3. 完成 1440px/375px、中英文、明暗主题、键盘焦点和更新中心只读行为验收。
-4. 只有验收通过后才创建带注释 tag `brand-v1.4.0-r5`，由 tag 工作流等待
-   `validate` 通过后推送 `maocat823/lemonfate-metapi:brand-v1.4.0-r5` 与
+4. 只有验收通过后才创建带注释 tag `brand-v1.4.1-r1`，由 tag 工作流等待
+   `validate` 通过后推送 `maocat823/lemonfate-metapi:brand-v1.4.1-r1` 与
    `:latest-brand`。
 
 ## GitHub Actions Secret
@@ -60,11 +66,11 @@ maocat823/lemonfate-metapi:brand-v1.4.0-r5
 
 ```bash
 cd /metapi
-cp docker-compose.yml docker-compose.yml.brand-v1.4.0-r5.bak
+cp docker-compose.yml docker-compose.yml.brand-v1.4.1-r1.bak
 sudo docker inspect metapi-metapi-1 --format '{{.Image}}' | tee /tmp/metapi-current.digest
-mkdir -p /home/vpsadmin/lemonfate-r5-backup
+mkdir -p /home/vpsadmin/lemonfate-141-backup
 # 宿主机无 sqlite3 CLI 时使用 python3 sqlite3 backup API 生成一致性快照
-sudo python3 -c "import sqlite3; src=sqlite3.connect('/metapi/data/hub.db'); dst=sqlite3.connect('/home/vpsadmin/lemonfate-r5-backup/hub-pre-r5.db'); src.backup(dst); dst.close(); src.close()"
+sudo python3 -c "import sqlite3; src=sqlite3.connect('/metapi/data/hub.db'); dst=sqlite3.connect('/home/vpsadmin/lemonfate-141-backup/hub-pre-141.db'); src.backup(dst); dst.close(); src.close()"
 sed -n '1,3p' /metapi/runtime/current/lemonfate-brand.json
 ```
 
@@ -91,11 +97,11 @@ sudo -n bash -c '
     -e UPDATE_CENTER_RUNTIME_PERSISTENT=true \
     -v /tmp/lemonfate-brand-validation/data:/app/data \
     -v /tmp/lemonfate-brand-validation/runtime:/app/runtime \
-    maocat823/lemonfate-metapi:brand-v1.4.0-r5 >/dev/null
+    maocat823/lemonfate-metapi:brand-v1.4.1-r1 >/dev/null
 '
 ```
 
-用 SSH 转发访问 `http://127.0.0.1:4001`，检查 `/healthz` 必须为 `version: "1.4.0"`。
+用 SSH 转发访问 `http://127.0.0.1:4001`，检查 `/healthz` 必须为 `version: "1.4.1"`。
 
 ## 生产切换
 
@@ -116,8 +122,8 @@ done
 
 ```bash
 curl -fsS http://127.0.0.1:4000/ | grep -o '<title>[^<]*</title>'
-cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.0-r5
-ls -lt /metapi/runtime/release-backups | head      # r5 启动时自动创建的 r4 release 备份
+cat /metapi/runtime/current/lemonfate-brand.json   # 应为 brand-v1.4.1-r1
+ls -lt /metapi/runtime/releases /metapi/runtime/release-backups | head
 ```
 
 `/healthz`、首页标题、登录页、Logo、favicon、About 和更新中心只读卡全部通过后，
@@ -127,6 +133,20 @@ ls -lt /metapi/runtime/release-backups | head      # r5 启动时自动创建的
 日志或文档。
 
 ## 回滚
+
+`brand-v1.4.1-r1` 升级了 Node.js 26 LTS 并新增 `0034..0038` 数据库迁移。从 `brand-v1.4.1-r1`
+回滚到 `brand-v1.4.0-r5` 时，必须停止容器并完整恢复切换前备份的 `data`、`runtime` 与
+Compose 文件：
+
+```bash
+cd /metapi
+sudo docker compose stop
+sudo rm -rf /metapi/data /metapi/runtime
+sudo tar -xzf /home/vpsadmin/lemonfate-141-backup/data-pre-141.tar.gz -C /metapi
+sudo tar -xzf /home/vpsadmin/lemonfate-141-backup/runtime-pre-141.tar.gz -C /metapi
+sudo cp /metapi/docker-compose.yml.brand-v1.4.1-r1.bak /metapi/docker-compose.yml
+sudo docker compose up -d
+```
 
 自 r2 起，同版本品牌升级会自动保留旧 release 备份，目录位于
 `/metapi/runtime/release-backups/`。由于 r5 新增了 `0033_fingerprint_protocol_strategy`

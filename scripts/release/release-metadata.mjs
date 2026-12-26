@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { normalizeDatabaseCompatibility, parseReleaseVersion } from '../runtime/update-contract.mjs';
+import { normalizeDatabaseCompatibility, parseReleaseVersion, RELEASE_NODE_MAJOR } from '../runtime/update-contract.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -18,6 +18,9 @@ export function readDatabaseCompatibility(root) {
   return result;
 }
 
+/**
+ * @param {{ root: string, version: string, arch: string, artifactName?: string | null, artifactSha256?: string | null }} input
+ */
 export function releaseMetadata({ root, version, arch, artifactName = null, artifactSha256 = null }) {
   const parsed = parseReleaseVersion(version);
   if (!parsed) throw new Error(`Invalid release version: ${version}`);
@@ -28,7 +31,7 @@ export function releaseMetadata({ root, version, arch, artifactName = null, arti
     channel: parsed.channel,
     platform: 'linux',
     arch,
-    nodeMajor: 25,
+    nodeMajor: RELEASE_NODE_MAJOR,
     entrypoint: 'dist/server/index.js',
     migrationEntrypoint: 'dist/server/db/migrate.js',
     artifactName,

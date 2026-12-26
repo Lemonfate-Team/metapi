@@ -1,30 +1,40 @@
+import { fetchMock } from '../test-fixtures/undiciMock.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }));
-
-vi.mock('undici', async () => {
-  const actual = await vi.importActual<typeof import('undici')>('undici');
-  return { ...actual, fetch: (...args: unknown[]) => fetchMock(...args) };
-});
+import { buildDesktopServerEnv } from '../../desktop/runtime.js';
 
 import {
   buildServerReleaseAssetName,
   compareStableSemVer,
-  fetchStableGitHubRelease,
   findChecksumsAsset,
   findServerReleaseAsset,
   normalizeUpdateCenterArchitecture,
   parseStableSemVer,
-  selectLatestStableGitHubRelease,
   selectLatestGitHubRelease,
   fetchLatestGitHubRelease,
   fetchGitHubRelease,
+  getCurrentRuntimeVersion,
   UPDATE_CENTER_GITHUB_RELEASES_URL,
   UPDATE_CENTER_RELEASE_REPOSITORY,
 } from './updateCenterVersionService.js';
 
 describe('updateCenterVersionService', () => {
   beforeEach(() => fetchMock.mockReset());
+
+  it('uses the desktop application version even when the packaged cwd has no package.json', () => {
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/missing/Metapi.app/Contents/Resources');
+    const env = buildDesktopServerEnv({
+      inheritedEnv: { METAPI_RELEASE_VERSION: '0.0.0' },
+      userDataDir: '/tmp/metapi-version-data', logsDir: '/tmp/metapi-version-logs',
+      port: 4000, appVersion: '1.4.0',
+    });
+    vi.stubEnv('METAPI_RELEASE_VERSION', env.METAPI_RELEASE_VERSION);
+    try {
+      expect(getCurrentRuntimeVersion()).toBe('1.4.0');
+    } finally {
+      cwd.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('normalizes and compares stable semantic versions numerically', () => {
     const first = parseStableSemVer('v1.2.3');
@@ -43,7 +53,7 @@ describe('updateCenterVersionService', () => {
   });
 
   it('selects the highest non-prerelease GitHub release and its assets', () => {
-    const candidate = selectLatestStableGitHubRelease([
+    const candidate = selectLatestGitHubRelease([
       { tag_name: 'v1.2.0', draft: false, prerelease: false, assets: [] },
       { tag_name: 'v1.3.0-rc.1', draft: false, prerelease: true, assets: [] },
       {
@@ -56,7 +66,7 @@ describe('updateCenterVersionService', () => {
           { name: 'checksums.txt', browser_download_url: 'https://github.com/c' },
         ],
       },
-    ]);
+    ], 'stable');
     expect(candidate?.normalizedVersion).toBe('1.10.0');
     expect(findServerReleaseAsset(candidate!, 'amd64')?.name).toBe(buildServerReleaseAssetName('1.10.0', 'amd64'));
     expect(findChecksumsAsset(candidate!)?.name).toBe('checksums.txt');
@@ -76,10 +86,8 @@ describe('updateCenterVersionService', () => {
       prerelease: false,
       assets: [],
     }), { status: 200 }));
-    await expect(fetchStableGitHubRelease('1.4.0')).resolves.toMatchObject({ normalizedVersion: '1.4.0' });
-    expect(String(fetchMock.mock.calls[0]?.[0] || '')).toContain(
-      '/repos/Lemonfate-Team/metapi/releases/tags/v1.4.0',
-    );
+    await expect(fetchGitHubRelease('1.4.0', 'stable')).resolves.toMatchObject({ normalizedVersion: '1.4.0' });
+    expect(String(fetchMock.mock.calls[0]?.[0] || '')).toContain('/repos/Lemonfate-Team/metapi/releases/tags/v1.4.0');
   });
 
   it('filters prerelease metadata by channel and promotes a newer stable release in development', () => {

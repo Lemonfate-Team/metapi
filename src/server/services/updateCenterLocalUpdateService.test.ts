@@ -15,9 +15,6 @@ import {
   listInstalledUpdateCenterVersions,
   rollbackPendingUpdateCenter,
   rollbackUpdateCenter,
-  pruneUpdateCenterVersions,
-  markUpdateCenterHealthy,
-  UpdateCenterLocalUpdateError,
   validateUpdateCenterBundle,
 } from './updateCenterLocalUpdateService.js';
 import { clearUpdateCenterPendingState, loadUpdateCenterPendingState, loadUpdateCenterRuntimeState } from './updateCenterRuntimeStateService.js';
@@ -312,6 +309,9 @@ describe('updateCenterLocalUpdateService', () => {
     const root = await makeTempRoot();
     await writeFile(join(root, '.update.lock'), JSON.stringify({ pid: 999999, taskId: 'dead' }));
     const release = await acquireUpdateCenterLock(root, 'replacement');
+    expect(JSON.parse(await readFile(join(root, '.update.lock'), 'utf8'))).toMatchObject({
+      taskId: 'replacement', pid: process.pid,
+    });
     await release();
   });
 
@@ -533,7 +533,7 @@ describe('updateCenterLocalUpdateService', () => {
       channel: 'stable',
       platform: 'linux',
       arch: 'amd64',
-      nodeMajor: 22,
+      nodeMajor: runtimeNodeMajor,
       entrypoint: 'dist/server/index.js',
       migrationEntrypoint: 'dist/server/migrate.js',
       artifactName: 'metapi-server-v1.2.3-linux-amd64.tar.gz',
@@ -549,11 +549,10 @@ describe('updateCenterLocalUpdateService', () => {
       architecture: 'amd64',
       enforcePersistent: false,
       validateNativeModules: false,
-      expectedNodeMajor: 22,
     })).rejects.toMatchObject({ code: 'CHECKSUM_MISMATCH' });
   });
 
-  it('revalidates a local bundle before a manual rollback', async () => {
+  it('blocks an incompatible previous in status, pending recovery and manual rollback', async () => {
     const root = await makeTempRoot();
     const runtime = join(root, 'runtime');
     const first = await makeArchive(root, '1.2.3');
@@ -568,12 +567,17 @@ describe('updateCenterLocalUpdateService', () => {
     await installUpdateCenterRelease({ ...options, archivePath: first, targetVersion: '1.2.3' });
     await clearUpdateCenterPendingState(runtime);
     await installUpdateCenterRelease({ ...options, archivePath: second, targetVersion: '1.3.0' });
-    await clearUpdateCenterPendingState(runtime);
     await writeFile(join(runtime, 'releases', '1.2.3', 'release.json'), JSON.stringify({
       ...JSON.parse(await readFile(join(runtime, 'releases', '1.2.3', 'release.json'), 'utf8')),
-      nodeMajor: 99,
+      nodeMajor: runtimeNodeMajor - 1,
     }));
 
+    const { installedVersions } = await getUpdateCenterLocalStatus(runtime);
+    expect(installedVersions.find(entry => entry.previous)?.switchBlockedReason).toContain('Docker image');
+    await expect(rollbackPendingUpdateCenter(new Error('candidate failed'), runtime)).resolves.toMatchObject({
+      updateState: 'failed', restartPending: false, lastError: expect.stringContaining('Docker image'),
+    });
+    expect(await loadUpdateCenterPendingState(runtime)).toBeNull();
     await expect(rollbackUpdateCenter({ ...options, targetVersion: '1.2.3' })).rejects.toMatchObject({
       code: 'NODE_VERSION_MISMATCH',
     });
@@ -683,19 +687,6 @@ describe('updateCenterLocalUpdateService', () => {
     expect(await loadUpdateCenterRuntimeState(runtime)).toMatchObject({ restartPending: true, updateState: 'failed' });
   });
 
-  it('returns the pruned installed version list when health is committed', async () => {
-    const root = await makeTempRoot(); const runtime = join(root, 'runtime');
-    const options = { runtimeDir: runtime, platform: 'linux', architecture: 'amd64', enforcePersistent: false, validateNativeModules: false } as const;
-    for (const version of ['1.2.0', '1.3.0', '1.4.0']) {
-      await installUpdateCenterRelease({ ...options, archivePath: await makeArchive(root, version), targetVersion: version });
-      await clearUpdateCenterPendingState(runtime);
-    }
-    const state = await markUpdateCenterHealthy(runtime);
-    expect(state.installedVersions).toEqual(['1.4.0', '1.3.0']);
-    expect(state).toEqual(await loadUpdateCenterRuntimeState(runtime));
-    await expect(readFile(join(runtime, 'releases', '1.2.0', 'release.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
   it('reuses a staged forward release without applying the manual rollback database gate', async () => {
     const root = await makeTempRoot(); const runtime = join(root, 'runtime');
     const options = { runtimeDir: runtime, platform: 'linux', architecture: 'amd64', enforcePersistent: false, validateNativeModules: false } as const;
@@ -719,12 +710,6 @@ describe('updateCenterLocalUpdateService', () => {
     await expect(installUpdateCenterRelease({ ...options, targetVersion: '1.5.0' })).resolves.toMatchObject({ targetVersion: '1.5.0', restartRequired: true });
   });
 
-  it('serializes pruning with the same lock used by pointer switching', async () => {
-    const root = await makeTempRoot(); const release = await acquireUpdateCenterLock(root, 'switch');
-    try { await expect(pruneUpdateCenterVersions(root)).rejects.toMatchObject({ code: 'UPDATE_IN_PROGRESS' }); }
-    finally { await release(); }
-    await expect(pruneUpdateCenterVersions(root)).resolves.toEqual([]);
-  });
   it('validates a correct payload digest independently from the finalized archive digest', async () => {
     const root = await makeTempRoot(); const archive = await makeArchive(root, '1.2.3'); const source = join(root, 'source-1.2.3');
     const payloadHash = createHash('sha256');
@@ -753,5 +738,4 @@ describe('updateCenterLocalUpdateService', () => {
     expect(status.state).toMatchObject({ currentVersion: '1.4.0', lastError: 'visible failure' });
     expect(status.pending).toMatchObject({ taskId: 'read-only' });
   });
-
 });

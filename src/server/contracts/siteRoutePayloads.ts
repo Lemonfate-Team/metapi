@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import { createPayloadParser } from './payloadParser.js';
+import { batchActionPayloadSchema, configUrlText, modelsPayloadSchema } from './sharedPayloadSchemas.js';
 
 const requiredTrimmedString = z.string().trim().min(1);
 const unknownField = z.unknown().optional();
 
 const siteCreatePayloadSchema = z.object({
   name: requiredTrimmedString,
-  url: requiredTrimmedString,
+  url: configUrlText.min(1),
   platform: z.string().trim().optional(),
   initializationPresetId: z.union([z.string(), z.null()]).optional(),
   proxyUrl: unknownField,
@@ -23,7 +25,7 @@ const siteCreatePayloadSchema = z.object({
 
 const siteUpdatePayloadSchema = z.object({
   name: requiredTrimmedString.optional(),
-  url: requiredTrimmedString.optional(),
+  url: configUrlText.min(1).optional(),
   platform: requiredTrimmedString.optional(),
   proxyUrl: unknownField,
   useSystemProxy: unknownField,
@@ -38,23 +40,14 @@ const siteUpdatePayloadSchema = z.object({
   maxConcurrency: unknownField,
 }).passthrough();
 
-const siteBatchPayloadSchema = z.object({
-  ids: z.array(z.number().int().positive()).optional(),
-  action: z.string().optional(),
-}).passthrough();
-
-const siteDisabledModelsPayloadSchema = z.object({
-  models: z.array(z.string()).optional(),
-}).passthrough();
-
 const siteDetectPayloadSchema = z.object({
-  url: requiredTrimmedString,
+  url: configUrlText.min(1),
 }).passthrough();
 
-export type SiteBatchPayload = z.output<typeof siteBatchPayloadSchema>;
+export type SiteBatchPayload = z.output<typeof batchActionPayloadSchema>;
 export type SiteCreatePayload = z.output<typeof siteCreatePayloadSchema>;
 export type SiteDetectPayload = z.output<typeof siteDetectPayloadSchema>;
-export type SiteDisabledModelsPayload = z.output<typeof siteDisabledModelsPayloadSchema>;
+export type SiteDisabledModelsPayload = z.output<typeof modelsPayloadSchema>;
 export type SiteUpdatePayload = z.output<typeof siteUpdatePayloadSchema>;
 
 function normalizeSitePayloadInput(input: unknown): unknown {
@@ -64,12 +57,12 @@ function normalizeSitePayloadInput(input: unknown): unknown {
 }
 
 function formatSitePayloadError(error: z.ZodError): string {
-  const firstIssue = error.issues[0];
-  const firstPath = firstIssue?.path[0];
+  const [firstPath] = error.issues[0].path;
   if (firstPath === 'name') {
     return 'Invalid name. Expected non-empty string.';
   }
   if (firstPath === 'url') {
+    if (error.issues[0].code === 'too_big') return error.issues[0].message;
     return 'Invalid url. Expected non-empty string.';
   }
   if (firstPath === 'platform') {
@@ -87,77 +80,10 @@ function formatSitePayloadError(error: z.ZodError): string {
   return 'Invalid site payload.';
 }
 
-export function parseSiteCreatePayload(input: unknown):
-{ success: true; data: SiteCreatePayload } | { success: false; error: string } {
-  const result = siteCreatePayloadSchema.safeParse(normalizeSitePayloadInput(input));
-  if (!result.success) {
-    return {
-      success: false,
-      error: formatSitePayloadError(result.error),
-    };
-  }
-  return {
-    success: true,
-    data: result.data,
-  };
-}
+const parserOptions = { formatError: formatSitePayloadError, normalizeInput: normalizeSitePayloadInput };
 
-export function parseSiteUpdatePayload(input: unknown):
-{ success: true; data: SiteUpdatePayload } | { success: false; error: string } {
-  const result = siteUpdatePayloadSchema.safeParse(normalizeSitePayloadInput(input));
-  if (!result.success) {
-    return {
-      success: false,
-      error: formatSitePayloadError(result.error),
-    };
-  }
-  return {
-    success: true,
-    data: result.data,
-  };
-}
-
-export function parseSiteBatchPayload(input: unknown):
-{ success: true; data: SiteBatchPayload } | { success: false; error: string } {
-  const result = siteBatchPayloadSchema.safeParse(normalizeSitePayloadInput(input));
-  if (!result.success) {
-    return {
-      success: false,
-      error: formatSitePayloadError(result.error),
-    };
-  }
-  return {
-    success: true,
-    data: result.data,
-  };
-}
-
-export function parseSiteDisabledModelsPayload(input: unknown):
-{ success: true; data: SiteDisabledModelsPayload } | { success: false; error: string } {
-  const result = siteDisabledModelsPayloadSchema.safeParse(normalizeSitePayloadInput(input));
-  if (!result.success) {
-    return {
-      success: false,
-      error: formatSitePayloadError(result.error),
-    };
-  }
-  return {
-    success: true,
-    data: result.data,
-  };
-}
-
-export function parseSiteDetectPayload(input: unknown):
-{ success: true; data: SiteDetectPayload } | { success: false; error: string } {
-  const result = siteDetectPayloadSchema.safeParse(normalizeSitePayloadInput(input));
-  if (!result.success) {
-    return {
-      success: false,
-      error: formatSitePayloadError(result.error),
-    };
-  }
-  return {
-    success: true,
-    data: result.data,
-  };
-}
+export const parseSiteCreatePayload = createPayloadParser(siteCreatePayloadSchema, parserOptions);
+export const parseSiteUpdatePayload = createPayloadParser(siteUpdatePayloadSchema, parserOptions);
+export const parseSiteBatchPayload = createPayloadParser(batchActionPayloadSchema, parserOptions);
+export const parseSiteDisabledModelsPayload = createPayloadParser(modelsPayloadSchema, parserOptions);
+export const parseSiteDetectPayload = createPayloadParser(siteDetectPayloadSchema, parserOptions);

@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - 'lemonfate/brand-v1.4.0-r1'
+      - 'lemonfate/brand-v*'
     tags:
       - 'brand-v*'
   pull_request:
     branches:
-      - 'lemonfate/brand-v1.4.0-r1'
+      - 'lemonfate/brand-v*'
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: '25'
+  NODE_VERSION: '26'
   DOCKER_IMAGE: maocat823/lemonfate-metapi
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
@@ -79,9 +79,9 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/Lemonfate-Team/metapi
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=1.4.0
+            org.opencontainers.image.version=1.4.1
             org.opencontainers.image.licenses=MIT
-            io.lemonfate.brand-build=brand-v1.4.0-r5
+            io.lemonfate.brand-build=brand-v1.4.1-r1
           cache-from: type=gha,scope=lemonfate-brand-amd64
           cache-to: type=gha,mode=max,scope=lemonfate-brand-amd64
 
@@ -105,7 +105,7 @@ jobs:
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
           ready=false
           for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:4001/healthz | grep -q '"version":"1.4.0"'; then
+            if curl -fsS http://127.0.0.1:4001/healthz | grep -q '"version":"1.4.1"'; then
               ready=true
               break
             fi
@@ -177,7 +177,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/Lemonfate-Team/metapi
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=1.4.0
+            org.opencontainers.image.version=1.4.1
             org.opencontainers.image.licenses=MIT
             io.lemonfate.brand-build=${{ github.ref_name }}
           cache-from: type=gha,scope=lemonfate-brand-amd64

@@ -1,10 +1,11 @@
+import { withConfig } from '../../test-fixtures/withConfig.js';
+import { fetchMock } from '../../test-fixtures/undiciMock.js';
 import { zstdCompressSync } from 'node:zlib';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../config.js';
 import { resetUpstreamEndpointRuntimeState } from '../../services/upstreamEndpointRuntimeMemory.js';
 
-const fetchMock = vi.fn();
 const selectChannelMock = vi.fn();
 const selectNextChannelMock = vi.fn();
 const recordSuccessMock = vi.fn();
@@ -25,14 +26,6 @@ const dbInsertMock = vi.fn((_arg?: any) => ({
     run: () => undefined,
   }),
 }));
-
-vi.mock('undici', async () => {
-  const actual = await vi.importActual<typeof import('undici')>('undici');
-  return {
-    ...actual,
-    fetch: (...args: unknown[]) => fetchMock(...args),
-  };
-});
 
 vi.mock('../../services/tokenRouter.js', () => ({
   tokenRouter: {
@@ -78,6 +71,7 @@ vi.mock('../../db/index.js', () => ({
     select: () => ({
       from: () => ({
         where: () => ({
+          get: async () => undefined,
           orderBy: () => ({
             all: async () => [],
           }),
@@ -98,6 +92,7 @@ vi.mock('../../db/index.js', () => ({
   hasProxyLogStreamTimingColumns: async () => false,
   schema: {
     proxyLogs: {},
+    accounts: { id: {} },
     siteApiEndpoints: {
       id: {},
       siteId: {},
@@ -138,7 +133,7 @@ describe('chat proxy stream behavior', () => {
 
     selectChannelMock.mockReturnValue({
       channel: { id: 11, routeId: 22 },
-      site: { name: 'demo-site', url: 'https://upstream.example.com' },
+      site: { name: 'demo-site', url: 'https://upstream.example.com', platform: 'new-api' },
       account: { id: 33, username: 'demo-user' },
       tokenName: 'default',
       tokenValue: 'sk-demo',
@@ -146,21 +141,23 @@ describe('chat proxy stream behavior', () => {
     });
     selectNextChannelMock.mockReturnValue(null);
     fetchModelPricingCatalogMock.mockResolvedValue(null);
-    (config as any).codexHeaderDefaults = {
-      userAgent: '',
-      betaFeatures: '',
-    };
-    (config as any).payloadRules = {
-      default: [],
-      defaultRaw: [],
-      override: [],
-      overrideRaw: [],
-      filter: [],
-    };
-    (config as any).disableCrossProtocolFallback = false;
-    (config as any).openAiServiceTierRules = undefined;
-    config.proxyEmptyContentFailEnabled = false;
-    config.proxyErrorKeywords = [];
+    withConfig({
+      codexHeaderDefaults: {
+        userAgent: '',
+        betaFeatures: '',
+      },
+      payloadRules: {
+        default: [],
+        defaultRaw: [],
+        override: [],
+        overrideRaw: [],
+        filter: [],
+      },
+      disableCrossProtocolFallback: false,
+      openAiServiceTierRules: undefined,
+      proxyEmptyContentFailEnabled: false,
+      proxyErrorKeywords: [],
+    });
   });
 
   afterAll(async () => {
@@ -2592,7 +2589,6 @@ describe('chat proxy stream behavior', () => {
     expect(forwarded.tool_choice?.function?.name).toBe('Glob');
   });
 
-
   it('preserves function_call/function_call_output when /v1/responses falls back to /v1/messages', async () => {
     fetchModelPricingCatalogMock.mockResolvedValue({
       models: [
@@ -3571,7 +3567,7 @@ describe('chat proxy stream behavior', () => {
   });
 
   it('stops after the first failed protocol when cross protocol fallback is disabled', async () => {
-    (config as any).disableCrossProtocolFallback = true;
+    config.disableCrossProtocolFallback = true;
     selectChannelMock.mockReturnValue({
       channel: { id: 11, routeId: 22 },
       site: { name: 'generic-site', url: 'https://generic.example.com', platform: 'new-api' },
@@ -4487,7 +4483,7 @@ describe('chat proxy stream behavior', () => {
     expect(matches.length).toBe(1);
   });
 
-  it('emits finish_reason stop when /v1/chat/completions receives response.failed from /v1/responses upstream', async () => {
+  it('ends Chat once on response.failed and meters only the reported usage', async () => {
     fetchModelPricingCatalogMock.mockResolvedValue({
       models: [
         {
@@ -4502,7 +4498,8 @@ describe('chat proxy stream behavior', () => {
     const upstreamBody = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode('event: response.created\ndata: {"type":"response.created","response":{"id":"resp_fail_1","model":"upstream-gpt","created_at":1706000000,"status":"in_progress","output":[]}}\n\n'));
-        controller.enqueue(encoder.encode('event: response.failed\ndata: {"type":"response.failed","response":{"id":"resp_fail_1","model":"upstream-gpt","status":"failed","error":{"message":"tool execution failed"}}}\n\n'));
+        controller.enqueue(encoder.encode('event: response.failed\ndata: {"type":"response.failed","response":{"id":"resp_fail_1","model":"upstream-gpt","status":"failed","usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4},"error":{"message":"tool execution failed"}}}\n\n'));
+        controller.enqueue(encoder.encode('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":3,"output_tokens":9}}}\n\n'));
         controller.enqueue(encoder.encode('data: [DONE]\n\n'));
         controller.close();
       },
@@ -4524,8 +4521,12 @@ describe('chat proxy stream behavior', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.body).toContain('"finish_reason":"stop"');
-    expect(response.body).toContain('[DONE]');
+    expect(response.body).toContain('"finish_reason":"error"');
+    expect(response.body).not.toContain('"finish_reason":"stop"');
+    expect(response.body.match(/\[DONE\]/g)).toHaveLength(1);
+    expect(resolveProxyUsageWithSelfLogFallbackMock).toHaveBeenCalledWith(expect.objectContaining({
+      usage: expect.objectContaining({ promptTokens: 3, completionTokens: 1, totalTokens: 4 }),
+    }));
     expect(recordSuccessMock).not.toHaveBeenCalled();
     expect(recordFailureMock).toHaveBeenCalledTimes(1);
   });

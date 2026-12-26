@@ -265,8 +265,10 @@ export async function listFingerprintRuns(targetId?: number, before?: number): P
   return rows.map(publicRun);
 }
 
+type FingerprintTargetListRow = Omit<Target, 'tokenId' | 'revision'> & { siteName: string };
+
 export async function listFingerprintTargets(): Promise<FingerprintTarget[]> {
-  const [globalSettings, rows] = await Promise.all([
+  const [globalSettings, rows]: [Awaited<ReturnType<typeof getFingerprintSettings>>, FingerprintTargetListRow[]] = await Promise.all([
     getFingerprintSettings(),
     db.select({
       id: targets.id,
@@ -294,7 +296,7 @@ export async function listFingerprintTargets(): Promise<FingerprintTarget[]> {
     }).from(targets).innerJoin(sites, eq(sites.id, targets.siteId)).orderBy(asc(targets.id)).all(),
   ]);
   if (!rows.length) return [];
-  const ids = await db.select({ id: max(runs.id) }).from(runs)
+  const ids: Array<{ id: number | string | null }> = await db.select({ id: max(runs.id) }).from(runs)
     .innerJoin(targets, eq(targets.id, runs.targetId)).groupBy(runs.targetId).all();
   const recent: Run[] = ids.length
     ? await db.select().from(runs).where(inArray(runs.id, ids.map(row => Number(row.id)))).all() : [];

@@ -1,3 +1,5 @@
+import { detectPlatformByUrlHint } from '../../../shared/platformIdentity.js';
+import { fetch } from 'undici';
 import {
   StandardApiProviderAdapterBase,
   normalizePlatformBaseUrl,
@@ -10,19 +12,13 @@ export class CliProxyApiAdapter extends StandardApiProviderAdapterBase {
   protected override checkinUnsupportedMessage = 'CLIProxyAPI does not support checkin';
 
   async detect(url: string): Promise<boolean> {
-    const normalized = (url || '').toLowerCase();
-
-    if (/:8317(\/|$)/.test(normalized)) {
-      return true;
-    }
-
-    if (normalized.includes('cliproxy')) {
+    // 远端端口仅作兜底，避免在站点标题识别前抢先命中。
+    if (detectPlatformByUrlHint(url, { allowRemoteCliProxyPort: true }) === this.platformName) {
       return true;
     }
 
     try {
       const base = normalizePlatformBaseUrl(url);
-      const { fetch } = await import('undici');
       const res = await fetch(`${base}/v0/management/openai-compatibility`, {
         method: 'GET',
         signal: AbortSignal.timeout(5000),

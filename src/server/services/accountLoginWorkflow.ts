@@ -1,27 +1,17 @@
-import { exactTextMatch } from '../db/textComparison.js';
+import { getNextAccountSortOrder } from './accountSortOrder.js';
 import { and, eq } from 'drizzle-orm';
-import { db, runtimeDbDialect, schema } from '../db/index.js';
+import { db, schema } from '../db/index.js';
 import { insertAndGetById } from '../db/insertHelpers.js';
 import type { AccountLoginPayload } from '../contracts/accountsRoutePayloads.js';
 import { getAdapter } from './platforms/index.js';
 import { convergeAccountMutation } from './accountMutationWorkflow.js';
-import { getSub2ApiAuthFromExtraConfig, getPlatformUserIdFromExtraConfig, mergeAccountExtraConfig, resolvePlatformUserIdFromLogin } from './accountExtraConfig.js';
+import { getSub2ApiAuthFromExtraConfig, getPlatformUserIdFromExtraConfig, getProxyUrlFromExtraConfig, mergeAccountExtraConfig, resolvePlatformUserIdFromLogin } from './accountExtraConfig.js';
 import { encryptAccountPassword } from './accountCredentialService.js';
+import { parseSiteProxyUrlInput, withAccountProxyOverride } from './siteProxy.js';
+import { AccountUpdateConflictError, persistAccountUpdates } from './accountUpdateWorkflow.js';
 
 export class AccountLoginError extends Error {
   constructor(public statusCode: number, message: string) { super(message); }
-}
-
-async function getNextAccountSortOrder(): Promise<number> {
-  const rows = await db
-    .select({ sortOrder: schema.accounts.sortOrder })
-    .from(schema.accounts)
-    .all();
-  const max = rows.reduce(
-    (currentMax, row) => Math.max(currentMax, row.sortOrder || 0),
-    -1,
-  );
-  return max + 1;
 }
 
 function normalizeLoginFailure(
@@ -57,6 +47,8 @@ function normalizeLoginFailure(
 
 export async function loginAndPersistAccount(input: AccountLoginPayload) {
   const { siteId, username, password, accountId: targetAccountId } = input;
+  const parsedProxy = parseSiteProxyUrlInput(input.proxyUrl);
+  if (!parsedProxy.valid) throw new AccountLoginError(400, 'Invalid proxyUrl');
 
   // Get site info
   const site = await db
@@ -70,14 +62,17 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
     .where(and(eq(schema.accounts.id, targetAccountId), eq(schema.accounts.siteId, siteId))).get();
   if (targetAccountId !== undefined && !target) throw new AccountLoginError(404, '重绑目标账号不存在或不属于所选站点');
 
+  const proxyUrl = parsedProxy.present ? parsedProxy.proxyUrl : getProxyUrlFromExtraConfig(target?.extraConfig);
+
   // Get platform adapter
   const adapter = getAdapter(site.platform);
   if (!adapter)
     return { success: false, message: `不支持的平台: ${site.platform}` };
 
   // Login to the target site
-  const loginResult = await adapter.login(site.url, username, password);
-  if (!loginResult.success || !loginResult.accessToken) {
+  const loginResult = await withAccountProxyOverride(proxyUrl, () => adapter.login(site.url, username, password));
+  const { accessToken } = loginResult;
+  if (!loginResult.success || !accessToken) {
     const normalizedFailure = normalizeLoginFailure(loginResult.message);
     return {
       success: false,
@@ -102,19 +97,23 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
     enabled?: boolean | null;
   }> = [];
   try {
-    apiToken = await adapter.getApiToken(
+    apiToken = await withAccountProxyOverride(proxyUrl, () => adapter.getApiToken(
       site.url,
-      loginResult.accessToken,
+      accessToken,
       guessedPlatformUserId,
-    );
-  } catch {}
+    ));
+  } catch (error) {
+    console.warn(`[AccountLogin] 读取站点 #${siteId} 的默认令牌失败`, error instanceof Error ? error.name : typeof error);
+  }
   try {
-    apiTokens = await adapter.getApiTokens(
+    apiTokens = await withAccountProxyOverride(proxyUrl, () => adapter.getApiTokens(
       site.url,
-      loginResult.accessToken,
+      accessToken,
       guessedPlatformUserId,
-    );
-  } catch {}
+    ));
+  } catch (error) {
+    console.warn(`[AccountLogin] 读取站点 #${siteId} 的令牌列表失败`, error instanceof Error ? error.name : typeof error);
+  }
 
   const preferredApiToken =
     apiTokens.find((token) => token.enabled !== false && token.key)?.key ||
@@ -152,12 +151,15 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
   }
   const extraConfigPatch: Record<string, unknown> = {
     credentialMode: "session",
+    ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+    ...(input.note !== undefined ? { note: input.note } : {}),
     autoRelogin: {
       username,
       passwordCipher: encryptAccountPassword(password),
       updatedAt: new Date().toISOString(),
     },
   };
+  if (parsedProxy.present) extraConfigPatch.proxyUrl = parsedProxy.proxyUrl ?? undefined;
   if (guessedPlatformUserId) {
     extraConfigPatch.platformUserId = guessedPlatformUserId;
   }
@@ -182,21 +184,32 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
   );
 
   // Create or update account
-  let accountId = existing?.id;
+  let accountId: number;
+  let identityRevision: number;
   if (existing) {
-    const updated = await db
-      .update(schema.accounts)
-      .set({
-        accessToken: loginResult.accessToken,
-        apiToken: preferredApiToken || undefined,
-        status: existing.status === "disabled" ? "disabled" : "active",
-        extraConfig,
-        updatedAt: new Date().toISOString(),
-      })
-      .where(and(eq(schema.accounts.id, existing.id), exactTextMatch(schema.accounts.accessToken, existing.accessToken, runtimeDbDialect),
-        eq(schema.accounts.status, existing.status), exactTextMatch(schema.accounts.extraConfig, existing.extraConfig, runtimeDbDialect)))
-      .run();
-    if (updated.changes !== 1) throw new AccountLoginError(409, '登录期间账号已变更，请重试');
+    accountId = existing.id;
+    try {
+      identityRevision = await persistAccountUpdates({
+        accountId,
+        expectedAccount: existing,
+        expectedSite: site,
+        expectedIdentityRevision: existing.identityRevision,
+        verifiedPlatformUserId: guessedPlatformUserId,
+        refreshModels: false,
+        updates: {
+          accessToken,
+          ...(preferredApiToken ? { apiToken: preferredApiToken } : {}),
+          status: existing.status === 'disabled' ? 'disabled' : 'active',
+          ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
+          ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+          ...(input.unitCost !== undefined ? { unitCost: input.unitCost } : {}),
+          extraConfig,
+        },
+      });
+    } catch (error) {
+      if (error instanceof AccountUpdateConflictError) throw new AccountLoginError(error.statusCode, error.message);
+      throw error;
+    }
   } else {
     const created = await insertAndGetById<
       typeof schema.accounts.$inferSelect
@@ -205,31 +218,26 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
       idColumn: schema.accounts.id,
       values: {
         siteId,
+        status: input.status ?? "active",
         username,
-        accessToken: loginResult.accessToken,
+        accessToken,
         apiToken: preferredApiToken || undefined,
-        checkinEnabled: true,
+        checkinEnabled: input.checkinEnabled ?? true,
         extraConfig,
-        isPinned: false,
-        sortOrder: await getNextAccountSortOrder(),
+        isPinned: input.isPinned ?? false,
+        sortOrder: input.sortOrder ?? await getNextAccountSortOrder(),
+        unitCost: input.unitCost,
       },
       insertErrorMessage: "account create failed",
       loadErrorMessage: "account create failed",
     });
     accountId = created.id;
-  }
-
-  const result = await db
-    .select()
-    .from(schema.accounts)
-    .where(eq(schema.accounts.id, accountId!))
-    .get();
-  if (!result) {
-    return { success: false, message: "account create failed" };
+    identityRevision = created.identityRevision;
   }
 
   await convergeAccountMutation({
-    accountId: result.id,
+    accountId,
+    expectedIdentityRevision: identityRevision,
     preferredApiToken,
     defaultTokenSource: "sync",
     upstreamTokens: apiTokens,
@@ -239,11 +247,12 @@ export async function loginAndPersistAccount(input: AccountLoginPayload) {
     continueOnError: true,
   });
 
-  const account = await db
+  const account: typeof schema.accounts.$inferSelect | undefined = await db
     .select()
     .from(schema.accounts)
-    .where(eq(schema.accounts.id, result.id))
+    .where(and(eq(schema.accounts.id, accountId), eq(schema.accounts.identityRevision, identityRevision)))
     .get();
+  if (!account) throw new AccountLoginError(409, '登录已提交，但连接身份随后再次变更，请重新读取');
   return {
     success: true,
     account,

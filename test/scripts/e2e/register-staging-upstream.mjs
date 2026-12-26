@@ -14,20 +14,22 @@ export function assertLoopbackBase(base) {
   assertLoopbackUrl(base, 'staging helper only accepts a loopback --base');
 }
 
-export function siteBody(upstream, name) {
+// 平台决定上游协议：openai 走 Responses，claude 走 Messages，new-api 等网关按下游协议选端点。
+export function siteBody(upstream, name, platform = 'openai') {
+  if (typeof platform !== 'string' || !platform.trim()) throw new Error('--platform must not be empty');
   return {
     name,
     url: assertLoopbackUpstream(upstream),
-    platform: 'openai',
+    platform: platform.trim(),
     status: 'active',
   };
 }
 
-export function accountBody(siteId) {
+export function accountBody(siteId, apiKey) {
   return {
     siteId,
     username: 'staging-mock',
-    accessToken: 'staging-mock-key',
+    accessToken: apiKey,
     credentialMode: 'apikey',
     checkinEnabled: false,
   };
@@ -52,43 +54,84 @@ async function send(fetchImpl, base, token, method, path, body) {
     payload = null;
   }
   if (response.status >= 400) {
-    throw new Error(`${method} ${path} returned ${response.status}`);
+    // 异常不携带响应正文，避免回显账户信息。
+    throw Object.assign(new Error(`${method} ${path} returned ${response.status}`), {
+      status: response.status,
+    });
   }
   return payload;
+}
+
+/**
+ * 在运行中的本地 metapi 上登记一个站点和 API key 账户。只校验 base 是回环地址；
+ * 上游地址由调用方决定：staging 只允许回环 Fake 上游，e2e:live 使用维护者显式配置的真实上游。
+ */
+export async function registerSiteAccount({ base, token, site, apiKey, model, fetchImpl = fetch }) {
+  assertLoopbackBase(base);
+  if (!token) throw new Error('AUTH_TOKEN is required');
+  if (!apiKey) throw new Error('API key is required');
+  const created = await send(fetchImpl, base, token, 'POST', '/api/sites', site);
+  const siteId = Number(created?.id);
+  if (!Number.isInteger(siteId) || siteId <= 0) {
+    throw new Error('POST /api/sites did not return an id');
+  }
+  const body = accountBody(siteId, apiKey);
+  // live 只为显式模型建路由，避免刷新整个上游的模型列表。
+  if (model) body.skipModelFetch = true;
+  const account = await send(fetchImpl, base, token, 'POST', '/api/accounts', body);
+  const accountId = Number(account?.id);
+  if (!Number.isInteger(accountId) || accountId <= 0) {
+    throw new Error('POST /api/accounts did not return an id');
+  }
+  if (model) {
+    await send(fetchImpl, base, token, 'POST', `/api/accounts/${accountId}/models/manual`, { models: [model] });
+  }
+  return { siteId, accountId };
 }
 
 export async function registerStagingUpstream({
   base,
   upstream,
   name = 'metapi-staging-mock',
+  platform = 'openai',
   token = process.env.AUTH_TOKEN,
   fetchImpl = fetch,
 }) {
   assertLoopbackBase(base);
   assertLoopbackUpstream(upstream);
-  if (!token) throw new Error('AUTH_TOKEN is required');
-  const site = await send(fetchImpl, base, token, 'POST', '/api/sites', siteBody(upstream, name));
-  const siteId = Number(site?.id);
-  if (!Number.isInteger(siteId) || siteId <= 0) {
-    throw new Error('POST /api/sites did not return an id');
-  }
-  const account = await send(fetchImpl, base, token, 'POST', '/api/accounts', accountBody(siteId));
-  const accountId = Number(account?.id);
-  if (!Number.isInteger(accountId) || accountId <= 0) {
-    throw new Error('POST /api/accounts did not return an id');
-  }
+  const body = siteBody(upstream, name, platform);
+  const { siteId, accountId } = await registerSiteAccount({
+    base, token, site: body, apiKey: 'staging-mock-key', fetchImpl,
+  });
   await send(fetchImpl, base, token, 'POST', '/api/routes/rebuild', { refreshModels: true, wait: true });
-  return { siteId, accountId, name, upstream: assertLoopbackUpstream(upstream) };
+  return { siteId, accountId, name, platform: body.platform, upstream: body.url };
 }
 
-function parseArgs(argv) {
-  const options = { name: 'metapi-staging-mock', dryRun: false, base: '', upstream: '' };
+function requireOptionValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (!value || !value.trim() || value.startsWith('--')) {
+    throw new Error(`${flag} requires a value`);
+  }
+  return value;
+}
+
+export function parseArgs(argv) {
+  const options = { name: 'metapi-staging-mock', platform: 'openai', dryRun: false, base: '', upstream: '' };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === '--base') options.base = argv[++index];
-    else if (arg === '--upstream') options.upstream = argv[++index];
-    else if (arg === '--name') options.name = argv[++index];
-    else if (arg === '--dry-run') options.dryRun = true;
+    if (arg === '--base') {
+      options.base = requireOptionValue(argv, index, arg);
+      index += 1;
+    } else if (arg === '--upstream') {
+      options.upstream = requireOptionValue(argv, index, arg);
+      index += 1;
+    } else if (arg === '--name') {
+      options.name = requireOptionValue(argv, index, arg);
+      index += 1;
+    } else if (arg === '--platform') {
+      options.platform = requireOptionValue(argv, index, arg);
+      index += 1;
+    } else if (arg === '--dry-run') options.dryRun = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
   if (!options.upstream) throw new Error('--upstream is required');
@@ -103,7 +146,7 @@ if (isMain) {
   Promise.resolve().then(async () => {
     const options = parseArgs(process.argv.slice(2));
     if (options.base) assertLoopbackBase(options.base);
-    const site = siteBody(options.upstream, options.name);
+    const site = siteBody(options.upstream, options.name, options.platform);
     if (options.dryRun) {
       console.log(`POST /api/sites ${JSON.stringify(site)}`);
       console.log('POST /api/accounts after the site id is returned');
@@ -111,7 +154,7 @@ if (isMain) {
       return;
     }
     const created = await registerStagingUpstream(options);
-    console.log(`site=${created.siteId} account=${created.accountId} upstream=${created.upstream}`);
+    console.log(`site=${created.siteId} account=${created.accountId} platform=${created.platform} upstream=${created.upstream}`);
   }).catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

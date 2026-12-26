@@ -1,7 +1,9 @@
+import { stripTrailingSlashes } from '../../shared/urlNormalization.js';
 import { exactTextMatch } from '../db/textComparison.js';
-import { and, asc, eq, exists, inArray, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNull, max } from 'drizzle-orm';
 import { db, runtimeDbDialect, schema } from '../db/index.js';
 import { getInsertedRowId } from '../db/insertHelpers.js';
+import { configUrlText } from '../contracts/sharedPayloadSchemas.js';
 import type { SiteCreatePayload, SiteUpdatePayload } from '../contracts/siteRoutePayloads.js';
 import { getSiteInitializationPreset } from '../../shared/siteInitializationPresets.js';
 import { analyzePrimarySiteUrl } from '../../shared/sitePrimaryUrl.js';
@@ -62,7 +64,12 @@ function normalizeApiEndpoints(input: unknown): SiteResult<ApiEndpointInput[] | 
     if (!row || typeof row !== 'object') {
       return siteError('invalid', 'Invalid apiEndpoints item. Expected an object.');
     }
-    const url = normalizeSiteApiEndpointBaseUrl(typeof row.url === 'string' ? row.url : '');
+    const rawUrl = typeof row.url === 'string' ? row.url : '';
+    const parsedUrl = configUrlText.safeParse(rawUrl);
+    if (!parsedUrl.success) {
+      return siteError('invalid', 'Invalid apiEndpoints url. Expected a valid http(s) URL within length limits.');
+    }
+    const url = normalizeSiteApiEndpointBaseUrl(parsedUrl.data);
     let valid = false;
     try {
       const { protocol } = new URL(url);
@@ -118,7 +125,7 @@ function normalizeSiteFields(body: SiteCreatePayload | SiteUpdatePayload): SiteR
     if (trimmed) {
       const parsed = URL.canParse(trimmed) ? new URL(trimmed) : null;
       if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return siteError('invalid', error);
-      fields.externalCheckinUrl = parsed.toString().replace(/\/+$/, '');
+      fields.externalCheckinUrl = stripTrailingSlashes(parsed.toString());
     }
   }
 
@@ -157,6 +164,14 @@ function normalizeSiteFields(body: SiteCreatePayload | SiteUpdatePayload): SiteR
     fields.customHeadersOverrideRequestHeaders = override;
   } else if (body.customHeadersOverrideRequestHeaders !== undefined) {
     return siteError('invalid', 'Invalid customHeadersOverrideRequestHeaders value. Expected boolean.');
+  }
+
+  if (body.postRefreshProbeEnabled !== undefined) fields.postRefreshProbeEnabled = body.postRefreshProbeEnabled === true || body.postRefreshProbeEnabled === 1;
+  if (body.postRefreshProbeModel !== undefined) fields.postRefreshProbeModel = String(body.postRefreshProbeModel || '').trim();
+  if (body.postRefreshProbeScope !== undefined) fields.postRefreshProbeScope = body.postRefreshProbeScope === 'all' ? 'all' : 'single';
+  if (body.postRefreshProbeLatencyThresholdMs !== undefined) {
+    const ms = Number(body.postRefreshProbeLatencyThresholdMs);
+    fields.postRefreshProbeLatencyThresholdMs = Number.isFinite(ms) && ms >= 0 ? Math.trunc(ms) : 0;
   }
 
   const apiEndpoints = normalizeApiEndpoints(body.apiEndpoints);
@@ -257,7 +272,9 @@ async function logSiteStatusChange(siteId: number, siteName: string, status: Sit
       relatedType: 'site',
       createdAt: formatUtcSqlDateTime(new Date()),
     }).run());
-  } catch { /* Status changes do not depend on event logging. */ }
+  } catch (error) {
+    console.warn(`[SiteConfig] 站点 #${siteId} 的状态事件写入失败`, error instanceof Error ? error.name : typeof error);
+  }
 }
 
 export async function deleteSiteConfiguration(id: number) {
@@ -368,7 +385,8 @@ export async function saveSiteCheckinDetection(site: Pick<SiteRow, 'id' | 'url' 
       .where(and(eq(schema.sites.id, site.id), exactTextMatch(schema.sites.url, site.url, runtimeDbDialect),
         eq(schema.sites.platform, site.platform), eq(schema.sites.status, site.status),
         exactTextMatch(schema.sites.checkinDetection, site.checkinDetection, runtimeDbDialect),
-        account ? exists(tx.select({ id: schema.accounts.id }).from(schema.accounts).where(and(eq(schema.accounts.id, account.id), eq(schema.accounts.siteId, account.siteId), exactTextMatch(schema.accounts.accessToken, account.accessToken, runtimeDbDialect),
+        account ? exists(tx.select({ id: schema.accounts.id }).from(schema.accounts).where(and(eq(schema.accounts.id, account.id), eq(schema.accounts.siteId, account.siteId),
+          eq(schema.accounts.identityRevision, account.identityRevision), exactTextMatch(schema.accounts.accessToken, account.accessToken, runtimeDbDialect),
           account.status == null ? isNull(schema.accounts.status) : eq(schema.accounts.status, account.status), exactTextMatch(schema.accounts.extraConfig, account.extraConfig, runtimeDbDialect)))) : undefined))
       .run();
     return result.changes > 0;
@@ -398,13 +416,6 @@ export async function updateSiteConfiguration(id: number, body: SiteUpdatePayloa
     checkinDetection: url !== existing.url || platform !== existing.platform ? null : undefined,
     updatedAt: new Date().toISOString(),
   };
-  if (body.postRefreshProbeEnabled !== undefined) updates.postRefreshProbeEnabled = body.postRefreshProbeEnabled === true || body.postRefreshProbeEnabled === 1;
-  if (body.postRefreshProbeModel !== undefined) updates.postRefreshProbeModel = String(body.postRefreshProbeModel || '').trim();
-  if (body.postRefreshProbeScope !== undefined) updates.postRefreshProbeScope = body.postRefreshProbeScope === 'all' ? 'all' : 'single';
-  if (body.postRefreshProbeLatencyThresholdMs !== undefined) {
-    const ms = Number(body.postRefreshProbeLatencyThresholdMs);
-    updates.postRefreshProbeLatencyThresholdMs = Number.isFinite(ms) && ms >= 0 ? Math.trunc(ms) : 0;
-  }
 
   try {
     const saved = await writeSite(async (tx) => {

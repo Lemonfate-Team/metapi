@@ -239,6 +239,41 @@
       "when": 1798038372184,
       "tag": "0033_fingerprint_protocol_strategy",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798038400001,
+      "tag": "0034_past_masque",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798038400002,
+      "tag": "0035_mushy_lilith",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798038400003,
+      "tag": "0036_even_genesis",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798038400004,
+      "tag": "0037_equal_elektra",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798038400005,
+      "tag": "0038_proxy_video_task_owner",
+      "breakpoints": true
     }
   ]
 }

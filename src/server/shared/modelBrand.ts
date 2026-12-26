@@ -1,3 +1,4 @@
+import { asTrimmedString } from './values.js';
 export interface BrandMatchContext {
   raw: string;
   cleaned: string;
@@ -521,6 +522,16 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
     ],
   },
   {
+    name: 'Nodecode',
+    icon: 'nodecode',
+    color: 'linear-gradient(135deg, #f97316, #ea580c)',
+    rules: [
+      { keyword: 'nodecode-', mode: 'startsWith' },
+      { keyword: 'nodecode/', mode: 'startsWith' },
+      { keyword: 'nodecode', mode: 'boundary' },
+    ],
+  },
+  {
     name: 'Groq',
     icon: 'groq',
     color: 'linear-gradient(135deg, #111827, #374151)',
@@ -682,10 +693,6 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
   },
 ];
 
-function normalizeInput(value: string): string {
-  return String(value || '').trim().toLowerCase();
-}
-
 export function stripCommonWrappers(value: string): string {
   return value
     .replace(/^(?:\[[^\]]+\]|【[^】]+】)\s*/g, '')
@@ -699,16 +706,16 @@ export function collectBrandCandidates(modelName: string): string[] {
   const queue: string[] = [];
   const seen = new Set<string>();
   const push = (value: string) => {
-    const normalized = normalizeInput(value);
+    const normalized = value.trim().toLowerCase();
     if (!normalized || seen.has(normalized)) return;
     seen.add(normalized);
     queue.push(normalized);
   };
 
-  push(modelName);
+  push(String(modelName || ''));
 
   for (let index = 0; index < queue.length; index += 1) {
-    const candidate = queue[index]!;
+    const candidate = queue[index];
     const cleaned = stripCommonWrappers(candidate);
     push(cleaned);
 
@@ -728,7 +735,7 @@ export function collectBrandCandidates(modelName: string): string[] {
 
 function buildMatchContext(modelName: string): BrandMatchContext {
   const candidates = collectBrandCandidates(modelName);
-  const raw = candidates[0] || normalizeInput(modelName);
+  const raw = candidates[0] ?? '';
   const cleaned = stripCommonWrappers(raw);
   const segments = Array.from(new Set(
     candidates
@@ -828,4 +835,10 @@ export function getMatchingBrandNames(modelName: string): string[] {
 
 export function getBrand(modelName: string): BrandInfo | null {
   return getMatchingBrands(modelName)[0] || null;
+}
+
+export function isClaudeFamilyModel(modelName: string): boolean {
+  const normalized = asTrimmedString(modelName).toLowerCase();
+  if (!normalized) return false;
+  return normalized === 'claude' || normalized.startsWith('claude-') || normalized.includes('claude');
 }

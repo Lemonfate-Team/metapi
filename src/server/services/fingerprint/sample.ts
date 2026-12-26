@@ -15,11 +15,13 @@ import { openAiResponsesTransformer } from '../../transformers/openai/responses/
 import { getOauthInfoFromAccount } from '../oauth/oauthAccount.js';
 import { buildOauthProviderHeaders } from '../oauth/service.js';
 import { proxyChannelCoordinator } from '../proxyChannelCoordinator.js';
-import { dispatchRuntimeRequest } from '../runtimeDispatch.js';
+import { dispatchRuntimeRequest } from '../../proxy-core/executors/runtimeExecutor.js';
+import { asRecordOrEmpty as asRecord } from '../../shared/values.js';
 import { requireSiteApiBaseUrl } from '../siteApiEndpointService.js';
 import { resolveChannelProxyUrl, withSiteRecordProxyRequestInit } from '../siteProxy.js';
 import type { SelectedChannel } from '../tokenRouter.js';
-import { buildUpstreamEndpointRequest, resolveUpstreamEndpointCandidates } from '../upstreamEndpointRuntime.js';
+import { resolveUpstreamEndpointCandidates } from '../upstreamEndpointDerivation.js';
+import { buildUpstreamEndpointRequest } from '../upstreamRequestBuilder.js';
 import { validateProtocolStrategyCombination } from './settings.js';
 import { FingerprintError } from './targets.js';
 
@@ -92,12 +94,6 @@ export async function pinUpstream(selected: SelectedChannel, apiProtocol: Finger
 }
 
 type Pinned = Awaited<ReturnType<typeof pinUpstream>>;
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
 
 function asRecords(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.map(asRecord) : [];

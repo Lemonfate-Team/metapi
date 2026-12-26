@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   cronSchedule: vi.fn(),
 }));
 
-vi.mock('../../services/runtimeDispatch.js', () => ({ dispatchRuntimeRequest: mocks.dispatch }));
+vi.mock('../../proxy-core/executors/runtimeExecutor.js', () => ({ dispatchRuntimeRequest: mocks.dispatch }));
 vi.mock('../../services/notifyService.js', () => ({ sendNotification: mocks.notify }));
 vi.mock('../../services/fingerprint/reference.js', () => ({
   getReference: mocks.load,
@@ -490,7 +490,7 @@ describe('administrator fingerprint verification & settings center', () => {
 
   it('does not register duplicate cron tasks when startFingerprintScheduler is called repeatedly', async () => {
     const destroy = vi.fn();
-    const scheduleSpy = vi.spyOn(cronMod, 'schedule').mockImplementation(() => ({ destroy } as any));
+    const scheduleSpy = vi.spyOn(cronMod, 'schedule').mockImplementation(() => ({ destroy } as unknown as ReturnType<typeof cronMod.schedule>));
     await put('/settings', {
       enabled: true,
       scheduleEnabled: true,
@@ -728,13 +728,23 @@ describe('administrator fingerprint verification & settings center', () => {
     });
     let activeCount = 0;
     let maxActive = 0;
+    let released = false;
+    const pendingReleases: Array<() => void> = [];
     const { db, schema } = database;
     await db.update(schema.sites).set({ maxConcurrency: 3 }).where(eq(schema.sites.id, siteId)).run();
 
     mocks.dispatch.mockImplementation(async () => {
       activeCount++;
       maxActive = Math.max(maxActive, activeCount);
-      await new Promise(resolve => setTimeout(resolve, 20));
+      if (!released) {
+        await new Promise<void>((resolve) => {
+          pendingReleases.push(resolve);
+          if (pendingReleases.length >= 2) {
+            released = true;
+            for (const release of pendingReleases.splice(0)) release();
+          }
+        });
+      }
       activeCount--;
       const body = new ReadableStream<Uint8Array>({
         start(controller) {

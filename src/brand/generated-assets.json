@@ -1,6 +1,6 @@
 {
-  "brandBuild": "brand-v1.4.0-r5",
-  "upstreamVersion": "1.4.0",
+  "brandBuild": "brand-v1.4.1-r1",
+  "upstreamVersion": "1.4.1",
   "source": {
     "path": "src/brand/assets/lemonfate-logo.png",
     "width": 208,

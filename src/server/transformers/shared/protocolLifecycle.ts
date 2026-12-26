@@ -50,11 +50,15 @@ export function createProxyStreamLifecycle<TEvent>(input: ProxyStreamLifecycleIn
       const decoder = new TextDecoder();
       let sseBuffer = '';
       let shouldStop = false;
+      let completed = false;
 
       try {
         while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            completed = true;
+            break;
+          }
           if (!value) continue;
 
           sseBuffer += decoder.decode(value, { stream: true });
@@ -63,7 +67,9 @@ export function createProxyStreamLifecycle<TEvent>(input: ProxyStreamLifecycleIn
           if (!flushed.stop) continue;
 
           shouldStop = true;
-          await reader.cancel().catch(() => {});
+          await reader.cancel().catch((error) => {
+            console.warn('[proxy-stream] 取消上游读取失败', error);
+          });
           break;
         }
 
@@ -79,6 +85,13 @@ export function createProxyStreamLifecycle<TEvent>(input: ProxyStreamLifecycleIn
         if (!shouldStop) {
           await input.onEof?.();
         }
+      } catch (error) {
+        if (!completed && !shouldStop) {
+          await reader.cancel().catch((cancelError) => {
+            console.warn('[proxy-stream] 异常退出时取消上游读取失败', cancelError);
+          });
+        }
+        throw error;
       } finally {
         reader.releaseLock();
         input.response.end();

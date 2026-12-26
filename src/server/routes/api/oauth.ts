@@ -1,8 +1,14 @@
+import { escapeHtml } from '../../shared/html.js';
+import { parseIntegerIdOrNull } from '../../shared/numbers.js';
+import { AccountUpdateConflictError } from '../../services/accountIdentityTransaction.js';
+import { ResourceIdentityError } from '../../services/accountIdentityService.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
-import { createRateLimitGuard } from '../../middleware/requestRateLimit.js';
+import { createRateLimitGuard, rateLimitClientKey } from '../../middleware/requestRateLimit.js';
+import { getRequestClientIp } from '../../middleware/clientIp.js';
 import {
   getOauthProviderDefaults,
+  commitOauthIdentityChange,
   deleteOauthConnection,
   importOauthConnectionsFromNativeJson,
   getOauthSessionStatus,
@@ -78,6 +84,11 @@ function createOauthSensitiveRouteLimiter(keyPrefix: string, points = 20) {
   });
 }
 
+const DEFAULT_OAUTH_CONNECTION_READ_LIMIT_POINTS = 60;
+let oauthConnectionReadLimiter = createOauthSensitiveRouteLimiter(
+  'oauth-connection-sensitive-read',
+  DEFAULT_OAUTH_CONNECTION_READ_LIMIT_POINTS,
+);
 let oauthQuotaBatchRefreshLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-quota-batch');
 let oauthProxyUpdateLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-proxy');
 let oauthImportLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-import');
@@ -88,8 +99,13 @@ const MAX_OAUTH_QUOTA_BATCH_SIZE = 100;
 
 export function resetOauthSensitiveRouteLimiterForTests(options: {
   points?: number;
+  readPoints?: number;
 } = {}): void {
   const points = options.points ?? 20;
+  oauthConnectionReadLimiter = createOauthSensitiveRouteLimiter(
+    'oauth-connection-sensitive-read',
+    options.readPoints ?? DEFAULT_OAUTH_CONNECTION_READ_LIMIT_POINTS,
+  );
   oauthQuotaBatchRefreshLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-quota-batch', points);
   oauthProxyUpdateLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-proxy', points);
   oauthImportLimiter = createOauthSensitiveRouteLimiter('oauth-connection-sensitive-import', points);
@@ -107,7 +123,7 @@ function sendOauthSensitiveRateLimit(reply: FastifyReply, error: unknown): void 
 
 async function limitOauthSensitiveRoute(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await oauthQuotaBatchRefreshLimiter.consume(request.ip);
+    await oauthQuotaBatchRefreshLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
   } catch (error) {
     sendOauthSensitiveRateLimit(reply, error);
     return reply;
@@ -119,15 +135,6 @@ const limitOauthCallback = createRateLimitGuard({
   max: 30,
   windowMs: 60_000,
 });
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 function renderCallbackPage(message: string): string {
   return `<!doctype html>
@@ -141,13 +148,6 @@ function renderCallbackPage(message: string): string {
     ${escapeHtml(message)}
   </body>
 </html>`;
-}
-
-function parsePositiveInteger(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
-  if (typeof value !== 'string') return null;
-  const parsed = Number.parseInt(value.trim(), 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function parseOptionalProjectId(value: unknown): string | undefined | null {
@@ -168,6 +168,18 @@ function resolveRequestOrigin(request: FastifyRequest): string | undefined {
 }
 
 export async function oauthRoutes(app: FastifyInstance) {
+  app.post<{ Params: { state: string } }>(
+    '/api/oauth/sessions/:state/commit-identity',
+    { preHandler: [limitOauthSessionMutate] },
+    async (request, reply) => {
+      try {
+        return await commitOauthIdentityChange(request.params.state, request.headers.authorization ?? '');
+      } catch (error) {
+        if (error instanceof ResourceIdentityError) return reply.code(error.statusCode).send({ message: error.message });
+        throw error;
+      }
+    },
+  );
   app.get('/api/oauth/providers', { preHandler: [limitOauthProviderRead] }, async () => ({
     defaults: getOauthProviderDefaults(),
     providers: listOauthProviders(),
@@ -185,7 +197,7 @@ export async function oauthRoutes(app: FastifyInstance) {
       const body = parsedBody.data;
       const rebindAccountId = body.accountId === undefined
         ? undefined
-        : parsePositiveInteger(body.accountId);
+        : parseIntegerIdOrNull(body.accountId);
       if (body.accountId !== undefined && rebindAccountId === null) {
         return reply.code(400).send({ message: 'invalid account id' });
       }
@@ -206,9 +218,12 @@ export async function oauthRoutes(app: FastifyInstance) {
           proxyUrl: normalizedProxyUrl.present ? normalizedProxyUrl.proxyUrl : undefined,
           useSystemProxy: body.useSystemProxy,
           requestOrigin: resolveRequestOrigin(request),
+          initialStatus: body.initialStatus,
+          identityChange: body.identityChange ? { ...body.identityChange, adminToken: request.headers.authorization ?? "" } : undefined,
         });
-      } catch (error: any) {
-        return reply.code(404).send({ message: error?.message || 'oauth provider not found' });
+      } catch (error) {
+        if (error instanceof ResourceIdentityError) return reply.code(error.statusCode).send({ message: error.message });
+        return reply.code(404).send({ message: error instanceof Error ? error.message : 'oauth provider not found' });
       }
     },
   );
@@ -245,8 +260,9 @@ export async function oauthRoutes(app: FastifyInstance) {
           state: request.params.state,
           callbackUrl,
         });
-      } catch (error: any) {
-        const message = error?.message || 'oauth callback submission failed';
+      } catch (error) {
+        if (error instanceof ResourceIdentityError) return reply.code(error.statusCode).send({ message: error.message });
+        const message = error instanceof Error ? error.message : 'oauth callback submission failed';
         if (message === 'invalid oauth callback url' || message === 'oauth callback state mismatch') {
           return reply.code(400).send({ message });
         }
@@ -258,11 +274,19 @@ export async function oauthRoutes(app: FastifyInstance) {
     },
   );
 
-  app.get<{ Querystring: { limit?: string; offset?: string } }>(
+  app.get<{ Querystring: { limit?: string; offset?: string; beforeId?: string; accountId?: string; view?: string } }>(
     '/api/oauth/connections',
     { preHandler: [limitOauthConnectionRead] },
     async (request, reply) => {
-      const limit = request.query.limit === undefined ? undefined : parsePositiveInteger(request.query.limit);
+      try {
+        await oauthConnectionReadLimiter.consume(request.ip);
+      } catch (error) {
+        sendOauthSensitiveRateLimit(reply, error);
+        return;
+      }
+      const limit = request.query.limit === undefined ? undefined : parseIntegerIdOrNull(request.query.limit);
+      const beforeId = request.query.beforeId === undefined ? undefined : parseIntegerIdOrNull(request.query.beforeId);
+      const accountId = request.query.accountId === undefined ? undefined : parseIntegerIdOrNull(request.query.accountId);
       const offset = request.query.offset === undefined
         ? undefined
         : (() => {
@@ -273,13 +297,24 @@ export async function oauthRoutes(app: FastifyInstance) {
       if (request.query.limit !== undefined && limit === null) {
         return reply.code(400).send({ message: 'invalid limit' });
       }
+      if (request.query.beforeId !== undefined && beforeId === null) {
+        return reply.code(400).send({ message: 'invalid beforeId' });
+      }
+      if (request.query.accountId !== undefined && accountId === null) {
+        return reply.code(400).send({ message: 'invalid accountId' });
+      }
       if (request.query.offset !== undefined && offset === null) {
         return reply.code(400).send({ message: 'invalid offset' });
       }
-      return listOauthConnections({
+      const result = await listOauthConnections({
         limit: limit ?? undefined,
         offset: offset ?? undefined,
+        beforeId: beforeId ?? undefined,
+        accountId: accountId ?? undefined,
       });
+      if (request.query.view !== 'management') return result;
+      reply.header('Cache-Control', 'no-store');
+      return { ...result, items: result.items.map(({ proxyUrl, ...item }) => ({ ...item, hasProxy: Boolean(proxyUrl) })) };
     },
   );
 
@@ -292,7 +327,7 @@ export async function oauthRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: parsedBody.error });
       }
 
-      const accountId = parsePositiveInteger(request.params.accountId);
+      const accountId = parseIntegerIdOrNull(request.params.accountId);
       if (accountId === null) {
         return reply.code(400).send({ message: 'invalid account id' });
       }
@@ -320,7 +355,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
       try {
-        await oauthProxyUpdateLimiter.consume(request.ip);
+        await oauthProxyUpdateLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
       } catch (error) {
         sendOauthSensitiveRateLimit(reply, error);
         return;
@@ -330,7 +365,7 @@ export async function oauthRoutes(app: FastifyInstance) {
         return reply.code(400).send({ message: parsedBody.error });
       }
 
-      const accountId = parsePositiveInteger(request.params.accountId);
+      const accountId = parseIntegerIdOrNull(request.params.accountId);
       if (accountId === null) {
         return reply.code(400).send({ message: 'invalid account id' });
       }
@@ -345,6 +380,7 @@ export async function oauthRoutes(app: FastifyInstance) {
           useSystemProxy: parsedBody.data.useSystemProxy,
         });
       } catch (error: any) {
+        if (error instanceof AccountUpdateConflictError) return reply.code(error.statusCode).send({ message: error.message });
         const message = error?.message || 'oauth account not found';
         if (message === 'oauth account not found' || message === 'account is not managed by oauth') {
           return reply.code(404).send({ message });
@@ -359,7 +395,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     '/api/oauth/connections/:accountId',
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
-      const accountId = parsePositiveInteger(request.params.accountId);
+      const accountId = parseIntegerIdOrNull(request.params.accountId);
       if (accountId === null) {
         return reply.code(400).send({ message: 'invalid account id' });
       }
@@ -375,7 +411,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     '/api/oauth/connections/:accountId/quota/refresh',
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
-      const accountId = parsePositiveInteger(request.params.accountId);
+      const accountId = parseIntegerIdOrNull(request.params.accountId);
       if (accountId === null) {
         return reply.code(400).send({ message: 'invalid account id' });
       }
@@ -413,7 +449,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
       try {
-        await oauthImportLimiter.consume(request.ip);
+        await oauthImportLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
       } catch (error) {
         sendOauthSensitiveRateLimit(reply, error);
         return;
@@ -454,7 +490,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
       try {
-        await oauthRouteUnitCreateLimiter.consume(request.ip);
+        await oauthRouteUnitCreateLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
       } catch (error) {
         sendOauthSensitiveRateLimit(reply, error);
         return;
@@ -496,7 +532,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
       try {
-        await oauthRouteUnitUpdateLimiter.consume(request.ip);
+        await oauthRouteUnitUpdateLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
       } catch (error) {
         sendOauthSensitiveRateLimit(reply, error);
         return;
@@ -505,7 +541,7 @@ export async function oauthRoutes(app: FastifyInstance) {
       if (!parsedBody.success) {
         return reply.code(400).send({ message: parsedBody.error });
       }
-      const routeUnitId = parsePositiveInteger(request.params.routeUnitId);
+      const routeUnitId = parseIntegerIdOrNull(request.params.routeUnitId);
       if (routeUnitId === null) {
         return reply.code(400).send({ message: 'invalid route unit id' });
       }
@@ -534,12 +570,12 @@ export async function oauthRoutes(app: FastifyInstance) {
     { preHandler: [limitOauthConnectionMutate] },
     async (request, reply) => {
       try {
-        await oauthRouteUnitDeleteLimiter.consume(request.ip);
+        await oauthRouteUnitDeleteLimiter.consume(rateLimitClientKey(getRequestClientIp(request)));
       } catch (error) {
         sendOauthSensitiveRateLimit(reply, error);
         return;
       }
-      const routeUnitId = parsePositiveInteger(request.params.routeUnitId);
+      const routeUnitId = parseIntegerIdOrNull(request.params.routeUnitId);
       if (routeUnitId === null) {
         return reply.code(400).send({ message: 'invalid route unit id' });
       }

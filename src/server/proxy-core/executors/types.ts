@@ -1,3 +1,4 @@
+import { stripTrailingSlashes } from '../../../shared/urlNormalization.js';
 import {
   brotliDecompressSync,
   createBrotliDecompress,
@@ -10,7 +11,9 @@ import {
 } from 'node:zlib';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
+import { combineRequestSignal, throwIfRequestTerminated } from '../logicalRequestLifecycle.js';
 import {
+  Headers,
   Response,
   fetch,
   type RequestInit as UndiciRequestInit,
@@ -45,10 +48,6 @@ export type RuntimeExecutor = {
   dispatch(input: RuntimeDispatchInput): Promise<RuntimeResponse>;
 };
 
-export function asTrimmedString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 export function withRequestBody(
   request: ProxyRuntimeRequest,
   body: Record<string, unknown>,
@@ -62,7 +61,7 @@ export function withRequestBody(
 }
 
 function buildUpstreamUrl(siteUrl: string, path: string): string {
-  const normalizedBase = siteUrl.replace(/\/+$/, '');
+  const normalizedBase = stripTrailingSlashes(siteUrl);
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   return `${normalizedBase}${normalizedPath}`;
 }
@@ -78,7 +77,7 @@ export async function performFetch(
     : (input.signal ?? init.signal);
   return fetch(requestUrl, {
     ...init,
-    signal: combinedSignal,
+    signal: combineRequestSignal(combinedSignal),
   });
 }
 
@@ -170,13 +169,14 @@ export async function readRuntimeResponseText(
   response: RuntimeResponse,
   options: { strict?: boolean } = {},
 ): Promise<string> {
-  const contentEncoding = typeof response.headers?.get === 'function'
-    ? response.headers.get('content-encoding')
-    : null;
+  throwIfRequestTerminated();
+  const contentEncoding = response.headers.get('content-encoding');
   if (!hasZstdContentEncoding(contentEncoding)) {
-    return typeof response.text === 'function'
-      ? response.text().catch((error) => { if (options.strict) throw error; return ''; })
-      : '';
+    return response.text().catch((error) => {
+      throwIfRequestTerminated();
+      if (options.strict) throw error;
+      return '';
+    });
   }
 
   const rawBuffer = Buffer.from(await response.arrayBuffer());
@@ -239,7 +239,7 @@ async function resolveRuntimeResponseReader(
     if (nextChunk.done) {
       break;
     }
-    if (!nextChunk.value || nextChunk.value.byteLength === 0) {
+    if (nextChunk.value.byteLength === 0) {
       continue;
     }
 
@@ -270,9 +270,7 @@ export function getRuntimeResponseReader(
   const body = response.body as globalThis.ReadableStream<Uint8Array> | null | undefined;
   if (!body) return undefined;
 
-  const contentEncoding = typeof response.headers?.get === 'function'
-    ? response.headers.get('content-encoding')
-    : null;
+  const contentEncoding = response.headers.get('content-encoding');
   if (!hasZstdContentEncoding(contentEncoding)) {
     return body.getReader();
   }

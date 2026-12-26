@@ -1,10 +1,10 @@
 import { formInputStyle } from '../components/formStyles.js';
+import { showOperationResult } from './helpers/operationFeedback.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useToast } from '../components/Toast.js';
 import { useIsMobile } from '../components/useIsMobile.js';
 import ChangeKeyModal from '../components/ChangeKeyModal.js';
-import { useAnimatedVisibility } from '../components/useAnimatedVisibility.js';
 import ModernSelect from '../components/ModernSelect.js';
 import ResponsiveFormGrid from '../components/ResponsiveFormGrid.js';
 import FactoryResetModal from './settings/FactoryResetModal.js';
@@ -29,7 +29,6 @@ import {
 } from './helpers/routingProfiles.js';
 import { clearAuthSession } from '../authSession.js';
 import { clearAppInstallationState } from '../appLocalState.js';
-import { tr } from '../i18n.js';
 import { generateDownstreamSkKey } from './helpers/generateDownstreamSkKey.js';
 
 const PROXY_TOKEN_PREFIX = 'sk-';
@@ -304,7 +303,7 @@ function buildShorthandConnectionString(dialect: DbDialect, input: ShorthandConn
 }
 
 function inferUrlDialect(connectionString: string): 'mysql' | 'postgres' | null {
-  const normalized = (connectionString || '').trim().toLowerCase();
+  const normalized = connectionString.trim().toLowerCase();
   if (!normalized) return null;
   if (normalized.startsWith('mysql://')) return 'mysql';
   if (normalized.startsWith('postgres://') || normalized.startsWith('postgresql://')) return 'postgres';
@@ -417,11 +416,9 @@ export default function Settings() {
   const [runtimeDatabaseState, setRuntimeDatabaseState] = useState<RuntimeDatabaseState | null>(null);
   const [showChangeKey, setShowChangeKey] = useState(false);
   const [modelAvailabilityProbeConfirmOpen, setModelAvailabilityProbeConfirmOpen] = useState(false);
-  const modelAvailabilityProbeConfirmPresence = useAnimatedVisibility(modelAvailabilityProbeConfirmOpen, 220);
   const [modelAvailabilityProbeConfirmationInput, setModelAvailabilityProbeConfirmationInput] = useState('');
   const [savedModelAvailabilityProbeEnabled, setSavedModelAvailabilityProbeEnabled] = useState(false);
   const [factoryResetOpen, setFactoryResetOpen] = useState(false);
-  const factoryResetPresence = useAnimatedVisibility(factoryResetOpen, 220);
   const [factoryResetting, setFactoryResetting] = useState(false);
   const [factoryResetSecondsLeft, setFactoryResetSecondsLeft] = useState(FACTORY_RESET_CONFIRM_SECONDS);
   const toast = useToast();
@@ -703,7 +700,7 @@ export default function Settings() {
   const saveSchedule = async () => {
     setSavingSchedule(true);
     try {
-      await api.updateRuntimeSettings({
+      const result = await api.updateRuntimeSettings({
         checkinCron: runtime.checkinCron,
         checkinScheduleMode: runtime.checkinScheduleMode,
         checkinIntervalHours: runtime.checkinIntervalHours,
@@ -713,7 +710,7 @@ export default function Settings() {
         logCleanupProgramLogsEnabled: runtime.logCleanupProgramLogsEnabled,
         logCleanupRetentionDays: runtime.logCleanupRetentionDays,
       });
-      toast.success('定时任务设置已保存');
+      showOperationResult(toast, result, '定时任务设置已保存');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -744,7 +741,7 @@ export default function Settings() {
       const res = await api.updateRuntimeSettings({ proxyToken: `${PROXY_TOKEN_PREFIX}${suffix}` });
       setRuntime((prev) => ({ ...prev, proxyTokenMasked: res.proxyTokenMasked || prev.proxyTokenMasked }));
       setProxyTokenSuffix('');
-      toast.success('Proxy token updated');
+      showOperationResult(toast, res, 'Proxy token updated');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -764,7 +761,7 @@ export default function Settings() {
           ? res.systemProxyUrl
           : prev.systemProxyUrl,
       }));
-      toast.success('系统代理已保存');
+      showOperationResult(toast, res, '系统代理已保存');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -788,7 +785,7 @@ export default function Settings() {
       setSavedModelAvailabilityProbeEnabled(nextEnabled);
       setModelAvailabilityProbeConfirmOpen(false);
       setModelAvailabilityProbeConfirmationInput('');
-      toast.success(nextEnabled ? '批量测活已开启' : '批量测活已关闭');
+      showOperationResult(toast, res, nextEnabled ? '批量测活已开启' : '批量测活已关闭');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -832,7 +829,7 @@ export default function Settings() {
           ? Math.trunc(Number(res.proxySessionChannelQueueWaitMs))
           : prev.proxySessionChannelQueueWaitMs,
       }));
-      toast.success('传输与会话并发设置已保存');
+      showOperationResult(toast, res, '传输与会话并发设置已保存');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -884,7 +881,7 @@ export default function Settings() {
           : prev.proxyEmptyContentFailEnabled,
       }));
       setProxyErrorKeywordsText(nextKeywords.join('\n'));
-      toast.success('代理失败规则已保存');
+      showOperationResult(toast, res, '代理失败规则已保存');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -908,7 +905,7 @@ export default function Settings() {
       });
       syncPayloadRuleDraftsFromObject(res?.payloadRules);
       syncPayloadVisualRulesFromObject(res?.payloadRules);
-      toast.success('Payload 规则已保存');
+      showOperationResult(toast, res, 'Payload 规则已保存');
     } catch (err: any) {
       toast.error(err?.message || '保存 Payload 规则失败');
     } finally {
@@ -969,7 +966,7 @@ export default function Settings() {
   const saveRouting = async () => {
     setSavingRouting(true);
     try {
-      await api.updateRuntimeSettings({
+      const result = await api.updateRuntimeSettings({
         routingWeights: runtime.routingWeights,
         routingFallbackUnitCost: runtime.routingFallbackUnitCost,
         proxyFirstByteTimeoutSec: Number.isFinite(runtime.proxyFirstByteTimeoutSec)
@@ -981,7 +978,7 @@ export default function Settings() {
         ),
         disableCrossProtocolFallback: runtime.disableCrossProtocolFallback,
       });
-      toast.success('Routing weights saved');
+      showOperationResult(toast, result, 'Routing weights saved');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -996,45 +993,22 @@ export default function Settings() {
     }));
   };
 
-  const handleSaveBrandFilter = async () => {
-    setSavingBrandFilter(true);
-    try {
-      const res = await api.updateRuntimeSettings({ globalBlockedBrands: blockedBrands });
-      const resolved = Array.isArray(res?.globalBlockedBrands) ? res.globalBlockedBrands : blockedBrands;
-      setRuntime((prev) => ({ ...prev, globalBlockedBrands: resolved }));
-      setBlockedBrands(resolved);
-      toast.success('品牌屏蔽设置已保存');
-      try {
-        await api.rebuildRoutes(false);
-        toast.success('路由已重建');
-      } catch {
-        toast.error('品牌屏蔽已保存，但路由重建失败，请手动重建');
-      }
-    } catch (err: any) {
-      toast.error(err?.message || '保存品牌屏蔽设置失败');
-    } finally {
-      setSavingBrandFilter(false);
-    }
-  };
+  const saveModelFilter = async (field: 'globalBlockedBrands' | 'globalAllowedModels') => {
+    const { values, setValues, setSaving, label } = field === 'globalBlockedBrands'
+      ? { values: blockedBrands, setValues: setBlockedBrands, setSaving: setSavingBrandFilter, label: '品牌屏蔽' }
+      : { values: allowedModels, setValues: setAllowedModels, setSaving: setSavingAllowedModels, label: '模型白名单' };
 
-  const handleSaveAllowedModels = async () => {
-    setSavingAllowedModels(true);
+    setSaving(true);
     try {
-      const res = await api.updateRuntimeSettings({ globalAllowedModels: allowedModels });
-      const resolved = Array.isArray(res?.globalAllowedModels) ? res.globalAllowedModels : allowedModels;
-      setRuntime((prev) => ({ ...prev, globalAllowedModels: resolved }));
-      setAllowedModels(resolved);
-      toast.success('模型白名单设置已保存');
-      try {
-        await api.rebuildRoutes(false);
-        toast.success('路由已重建');
-      } catch {
-        toast.error('模型白名单已保存，但路由重建失败，请手动重建');
-      }
+      const result = await api.updateRuntimeSettings({ [field]: values });
+      const resolved = Array.isArray(result?.[field]) ? result[field] : values;
+      setRuntime((prev) => ({ ...prev, [field]: resolved }));
+      setValues(resolved);
+      showOperationResult(toast, result, `${label}设置已保存`);
     } catch (err: any) {
-      toast.error(err?.message || '保存模型白名单设置失败');
+      toast.error(err?.message || `保存${label}设置失败`);
     } finally {
-      setSavingAllowedModels(false);
+      setSaving(false);
     }
   };
 
@@ -1055,7 +1029,7 @@ export default function Settings() {
           ? res.currentAdminIp
           : prev.currentAdminIp,
       }));
-      toast.success('Security settings saved');
+      showOperationResult(toast, res, 'Security settings saved');
     } catch (err: any) {
       toast.error(err?.message || '保存失败');
     } finally {
@@ -1547,7 +1521,7 @@ export default function Settings() {
                         size="sm"
                         data-testid={`payload-rule-protocol-${index + 1}`}
                         value={rule.protocol}
-                        onChange={(value) => updatePayloadVisualRule(rule.id, { protocol: String(value || '') })}
+                        onChange={(value) => updatePayloadVisualRule(rule.id, { protocol: value })}
                         options={PAYLOAD_RULE_PROTOCOL_OPTIONS}
                         placeholder="全部协议"
                       />
@@ -2198,7 +2172,7 @@ export default function Settings() {
               已屏蔽 {blockedBrands.length} 个品牌：{blockedBrands.join('、')}
             </div>
           )}
-          <button onClick={handleSaveBrandFilter} disabled={savingBrandFilter} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 16px' }}>
+          <button onClick={() => saveModelFilter('globalBlockedBrands')} disabled={savingBrandFilter} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 16px' }}>
             {savingBrandFilter ? <><span className="spinner spinner-sm" style={{ borderTopColor: 'white', borderColor: 'rgba(255,255,255,0.3)' }} /> 保存中...</> : '保存品牌屏蔽'}
           </button>
         </div>
@@ -2309,7 +2283,7 @@ export default function Settings() {
               </div>
             )}
           </div>
-          <button onClick={handleSaveAllowedModels} disabled={savingAllowedModels} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 16px' }}>
+          <button onClick={() => saveModelFilter('globalAllowedModels')} disabled={savingAllowedModels} className="btn btn-primary" style={{ fontSize: 12, padding: '6px 16px' }}>
             {savingAllowedModels ? <><span className="spinner spinner-sm" style={{ borderTopColor: 'white', borderColor: 'rgba(255,255,255,0.3)' }} /> 保存中...</> : '保存模型白名单'}
           </button>
         </div>
@@ -2547,7 +2521,7 @@ export default function Settings() {
         </div>
       </div>
       <FactoryResetModal
-        presence={factoryResetPresence}
+        open={factoryResetOpen}
         factoryResetting={factoryResetting}
         factoryResetSecondsLeft={factoryResetSecondsLeft}
         adminToken={FACTORY_RESET_ADMIN_TOKEN}
@@ -2555,7 +2529,7 @@ export default function Settings() {
         onConfirm={handleFactoryReset}
       />
       <ModelAvailabilityProbeConfirmModal
-        presence={modelAvailabilityProbeConfirmPresence}
+        open={modelAvailabilityProbeConfirmOpen}
         confirmText={MODEL_AVAILABILITY_PROBE_CONFIRM_TEXT}
         confirmationInput={modelAvailabilityProbeConfirmationInput}
         saving={savingModelAvailabilityProbe}

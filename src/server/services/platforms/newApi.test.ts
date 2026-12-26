@@ -1,3 +1,4 @@
+import '../../test-fixtures/isolatedDb.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
@@ -722,6 +723,7 @@ describe('NewApiAdapter', () => {
 
     expect(result.tokenType).toBe('session');
     expect(result.userInfo?.username).toBe('cookie-user-id-required');
+    expect(result.platformUserId).toBe(8899);
     expect(result.apiToken).toBe('cookie-user-key');
     expect(
       requests.some((r) => r.url === '/api/user/self' && r.headers['new-api-user'] === '8899'),
@@ -734,6 +736,7 @@ describe('NewApiAdapter', () => {
 
     expect(result.tokenType).toBe('session');
     expect(result.userInfo?.username).toBe('x-user-id-cookie-user');
+    expect(result.platformUserId).toBe(448);
     expect(result.apiToken).toBe('cookie-x-user-id-key');
     expect(
       requests.some((r) => r.url === '/api/user/self' && r.headers['x-user-id'] === '448'),
@@ -749,6 +752,7 @@ describe('NewApiAdapter', () => {
 
     expect(result.tokenType).toBe('session');
     expect(result.userInfo?.username).toBe('linuxdo_131936');
+    expect(result.platformUserId).toBe(131936);
     expect(typeof result.apiToken === 'string' && result.apiToken.length > 0).toBe(true);
     expect(
       requests.some(
@@ -792,6 +796,7 @@ describe('NewApiAdapter', () => {
     const checkin = await adapter.checkin(baseUrl, COOKIE_SHIELDED_TOKEN);
 
     expect(balance).toEqual({
+      currency: 'USD',
       quota: 8.4,
       used: 2.4,
       balance: 6,

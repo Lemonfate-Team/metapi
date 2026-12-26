@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { BRAND_CONFIG, brandText, validateBrandConfig } from './config.js';
 
 describe('brand configuration', () => {
-  it('is complete and uses the fixed v1.4.0 baseline', () => {
+  it('is complete and uses the fixed v1.4.1 baseline', () => {
     expect(validateBrandConfig()).toEqual([]);
-    expect(BRAND_CONFIG.version.upstream).toBe('1.4.0');
-    expect(BRAND_CONFIG.version.baselineCommit).toBe('6714f862cedadd150289fb9fc0bd501caa6ceaed');
-    expect(BRAND_CONFIG.version.brandBuild).toBe('brand-v1.4.0-r5');
+    expect(BRAND_CONFIG.version.upstream).toBe('1.4.1');
+    expect(BRAND_CONFIG.version.baselineCommit).toBe('61fb5ab9a9083d1b7d07f5dc68f0103416dda1a4');
+    expect(BRAND_CONFIG.version.brandBuild).toBe('brand-v1.4.1-r1');
   });
 
   it('resolves the approved Chinese and English copy', () => {

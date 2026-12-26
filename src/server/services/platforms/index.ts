@@ -9,6 +9,7 @@ import { Sub2ApiAdapter } from './sub2api.js';
 import { OpenAiAdapter } from './openai.js';
 import { OrcaRouterAdapter } from './orcarouter.js';
 import { CheaperInferenceAdapter } from './cheaperinference.js';
+import { NodecodeAdapter } from './nodecode.js';
 import { CodexAdapter } from './codex.js';
 import { ClaudeAdapter } from './claude.js';
 import { GeminiAdapter } from './gemini.js';
@@ -29,6 +30,7 @@ const adapters: PlatformAdapter[] = [
   new CliProxyApiAdapter(),
   new OrcaRouterAdapter(),
   new CheaperInferenceAdapter(),
+  new NodecodeAdapter(),
   new AnyRouterAdapter(),
   new DoneHubAdapter(),
   new OneHubAdapter(),
@@ -37,6 +39,10 @@ const adapters: PlatformAdapter[] = [
   new Sub2ApiAdapter(),
   new OneApiAdapter(),
 ];
+
+export function listRegisteredPlatforms(): string[] {
+  return adapters.map((adapter) => adapter.platformName);
+}
 
 function normalizePlatform(platform: string): string {
   return normalizePlatformAlias(platform);

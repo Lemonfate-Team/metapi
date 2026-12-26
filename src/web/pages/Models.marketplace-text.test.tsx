@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, create, type ReactTestInstance } from 'react-test-renderer';
+import { act, create } from 'react-test-renderer';
+import { collectText, flushMicrotasks } from '../test-utils/renderer.js';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../components/Toast.js';
 import Models from './Models.js';
@@ -14,26 +15,10 @@ vi.mock('../api.js', () => ({
   api: apiMock,
 }));
 
-function collectText(node: ReactTestInstance): string {
-  const children = node.children || [];
-  return children.map((child) => {
-    if (typeof child === 'string') return child;
-    return collectText(child);
-  }).join('');
-}
-
-async function flushMicrotasks() {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
-
-describe('Models marketplace text', () => {
+describe('Models marketplace', () => {
   const originalDocument = globalThis.document;
   const originalMutationObserver = globalThis.MutationObserver;
   const originalWindow = globalThis.window;
-  const originalMatchMedia = globalThis.matchMedia;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -78,7 +63,76 @@ describe('Models marketplace text', () => {
     globalThis.document = originalDocument;
     globalThis.MutationObserver = originalMutationObserver;
     globalThis.window = originalWindow;
-    globalThis.matchMedia = originalMatchMedia;
+  });
+
+  describe('timers', () => {
+    let root: WebTestRenderer;
+    const refresh = () => root.root.findByProps({ 'aria-label': '刷新' }).props.onClick();
+    const copyButton = () => root.root.findByProps({ 'aria-label': '复制模型名' });
+    const copyIcon = () => copyButton().findByType('svg').props.stroke;
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+      await act(async () => {
+        root = create(<MemoryRouter><ToastProvider><Models /></ToastProvider></MemoryRouter>);
+      });
+    });
+
+    afterEach(() => {
+      act(() => root.unmount());
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it('waits 1200ms before fetching metadata on initial load', async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1199); });
+      expect(apiMock.getModelsMarketplace).toHaveBeenCalledOnce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(apiMock.getModelsMarketplace).toHaveBeenLastCalledWith({ includePricing: true });
+    });
+
+    it('replaces the initial metadata delay on refresh and restarts copy feedback', async () => {
+      await act(async () => { refresh(); });
+      expect(apiMock.getModelsMarketplace).toHaveBeenLastCalledWith({ refresh: true, includePricing: false });
+      act(() => { copyButton().props.onClick(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(599); });
+      expect(apiMock.getModelsMarketplace).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(apiMock.getModelsMarketplace).toHaveBeenLastCalledWith({ includePricing: true });
+      act(() => { copyButton().props.onClick(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
+      expect(copyIcon()).toBe('var(--color-success)');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(copyIcon()).toBe('currentColor');
+      expect(apiMock.getModelsMarketplace).toHaveBeenCalledTimes(3);
+    });
+
+    it('cancels refresh and copy callbacks on unmount', async () => {
+      await act(async () => { refresh(); });
+      act(() => { copyButton().props.onClick(); });
+      expect(vi.getTimerCount()).toBe(2);
+      const error = vi.spyOn(console, 'error');
+      const warn = vi.spyOn(console, 'warn');
+      act(() => root.unmount());
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(apiMock.getModelsMarketplace).toHaveBeenCalledTimes(2);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('does not schedule metadata when a refresh resolves after unmount', async () => {
+      act(() => {
+        refresh();
+        root.unmount();
+      });
+      await Promise.resolve();
+      expect(apiMock.getModelsMarketplace).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   it('renders readable Chinese labels and fallback descriptions for marketplace models', async () => {
@@ -120,7 +174,7 @@ describe('Models marketplace text', () => {
       expect(expandedText).toContain('站点');
       expect(expandedText).toContain('余额');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -191,7 +245,7 @@ describe('Models marketplace text', () => {
       expect(text).toContain('DeepL');
       expect(text).not.toContain('其他未归类的模型');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -284,7 +338,7 @@ describe('Models marketplace text', () => {
       expect(text).toContain('Groq');
       expect(text).not.toContain('其他未归类的模型');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -399,45 +453,7 @@ describe('Models marketplace text', () => {
       expect(text).toContain('LongCat');
       expect(text).not.toContain('其他未归类的模型');
     } finally {
-      root?.unmount();
-    }
-  });
-
-  it('keeps a visible mobile filter entry on small screens', async () => {
-    const nextWindow = (originalWindow ? { ...originalWindow } : {}) as Window & typeof globalThis;
-    nextWindow.innerWidth = 768;
-    nextWindow.addEventListener = nextWindow.addEventListener || (() => {});
-    nextWindow.removeEventListener = nextWindow.removeEventListener || (() => {});
-    nextWindow.matchMedia = (() => ({
-      matches: true,
-      media: '(max-width: 768px)',
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
-    globalThis.window = nextWindow;
-    globalThis.matchMedia = nextWindow.matchMedia;
-
-    let root!: WebTestRenderer;
-
-    try {
-      await act(async () => {
-        root = create(
-          <MemoryRouter initialEntries={['/models']}>
-            <ToastProvider>
-              <Models />
-            </ToastProvider>
-          </MemoryRouter>,
-        );
-      });
-      await flushMicrotasks();
-
-      expect(collectText(root!.root)).toContain('筛选');
-    } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -464,7 +480,7 @@ describe('Models marketplace text', () => {
 
       expect(collectText(root!.root)).toContain('筛选');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -594,7 +610,7 @@ describe('Models marketplace text', () => {
       expect(expandedText).not.toContain('user-b');
       expect(expandedText).not.toContain('token-b-1');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -716,7 +732,7 @@ describe('Models marketplace text', () => {
       expect(collectText(cards[0]!)).toContain('claude-3-5-sonnet');
       expect(collectText(cards[1]!)).toContain('gpt-4o');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 
@@ -792,7 +808,7 @@ describe('Models marketplace text', () => {
       expect(collectText(latencyBadge)).toContain('—');
       expect(collectText(root!.root)).not.toContain('680ms');
     } finally {
-      root?.unmount();
+      await act(async () => { root?.unmount(); });
     }
   });
 });

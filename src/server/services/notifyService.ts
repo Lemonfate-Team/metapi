@@ -1,3 +1,5 @@
+import { stripTrailingSlashes } from '../../shared/urlNormalization.js';
+import { errorMessage } from '../shared/errors.js';
 import { fetch } from 'undici';
 import { config } from '../config.js';
 import { withExplicitProxyRequestInit } from './siteProxy.js';
@@ -15,12 +17,15 @@ export type NotificationChannel = 'webhook' | 'bark' | 'serverchan' | 'telegram'
 export type SendNotificationOptions = {
   channels?: readonly NotificationChannel[];
   bypassThrottle?: boolean;
+  manualTest?: boolean;
   requireChannel?: boolean;
   throwOnFailure?: boolean;
 };
 
 export type NotificationDispatchResult = {
   throttled: boolean;
+  disabled?: boolean;
+  channels: Array<{ channel: NotificationChannel; attempted: boolean; succeeded: boolean; error: string | null }>;
   attempted: number;
   succeeded: number;
   failed: number;
@@ -53,6 +58,9 @@ function getSmtpTransporter() {
     host: config.smtpHost,
     port: config.smtpPort,
     secure: config.smtpSecure,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 15_000,
     auth: config.smtpUser
       ? {
         user: config.smtpUser,
@@ -129,12 +137,39 @@ function buildFeishuText(
   return `${raw.slice(0, maxLength)}\n...(truncated)`;
 }
 
+const SERVERCHAN_MAX_KEY_PATTERN = /^scx-([1-9][0-9]{0,19})-(.+)$/;
+const SERVERCHAN_SC3_KEY_PATTERN = /^sctp(\d+)t(.+)$/;
+
+export function resolveServerChanUrl(rawKey: string): string {
+  const sendKey = String(rawKey || '').trim();
+  if (!sendKey) {
+    throw new Error('Server酱 SendKey 不能为空');
+  }
+  const encodedKey = encodeURIComponent(sendKey);
+  if (sendKey.startsWith('scx-')) {
+    const match = SERVERCHAN_MAX_KEY_PATTERN.exec(sendKey);
+    if (!match) {
+      throw new Error('Server酱 Max SendKey 格式无效，应为 scx-<uid>-<secret>');
+    }
+    return `https://${match[1]}.max.ft07.com/${encodedKey}.send`;
+  }
+  if (sendKey.startsWith('sctp')) {
+    const match = SERVERCHAN_SC3_KEY_PATTERN.exec(sendKey);
+    if (!match) {
+      throw new Error('Server酱³ SendKey 格式无效，应为 sctp<uid>t<secret>');
+    }
+    return `https://${match[1]}.push.ft07.com/send/${encodedKey}.send`;
+  }
+  return `https://sctapi.ftqq.com/${encodedKey}.send`;
+}
+
 export async function sendNotification(
   title: string,
   message: string,
   level: 'info' | 'warning' | 'error' = 'info',
   options: SendNotificationOptions = {},
 ): Promise<NotificationDispatchResult> {
+  if (!config.notifyEnabled && !options.manualTest) return { disabled: true, throttled: false, attempted: 0, succeeded: 0, failed: 0, failedChannels: [], channels: [] };
   const now = new Date();
   const timeFootnote = buildTimeFootnote(now);
   const { bypassThrottle = false, requireChannel = false, throwOnFailure = false } = options;
@@ -152,6 +187,7 @@ export async function sendNotification(
         succeeded: 0,
         failed: 0,
         failedChannels: [],
+      channels: [],
       };
     }
     if (decision.mergedCount > 0) {
@@ -194,6 +230,7 @@ export async function sendNotification(
             });
           }
           const response = await fetch(config.webhookUrl, {
+            signal: AbortSignal.timeout(15_000),
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body,
@@ -229,12 +266,12 @@ export async function sendNotification(
   }
 
   if (config.barkEnabled && config.barkUrl) {
-    const barkBase = config.barkUrl.replace(/\/+$/, '');
+    const barkBase = stripTrailingSlashes(config.barkUrl);
     const url = `${barkBase}/${encodeURIComponent(title)}/${encodeURIComponent(resolvedMessage)}?group=AllApiHub&level=${encodeURIComponent(level)}`;
     tasks.push({
       channel: 'bark',
       run: async () => {
-        const response = await fetch(url, { method: 'GET' });
+        const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(15_000) });
         if (!response.ok) {
           throw new Error(`Bark 响应状态 ${response.status}`);
         }
@@ -242,7 +279,8 @@ export async function sendNotification(
     });
   }
 
-  if (config.serverChanEnabled && config.serverChanKey) {
+  const serverChanKey = typeof config.serverChanKey === 'string' ? config.serverChanKey : '';
+  if (config.serverChanEnabled && serverChanKey.length > 0) {
     const form = new URLSearchParams({
       title,
       desp: `${resolvedMessage}\n\nLevel: ${level}\n${timeFootnote}`,
@@ -251,13 +289,32 @@ export async function sendNotification(
       {
         channel: 'serverchan',
         run: async () => {
-          const response = await fetch(`https://sctapi.ftqq.com/${config.serverChanKey}.send`, {
+          const url = resolveServerChanUrl(serverChanKey);
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(15_000),
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: form.toString(),
           });
+          let payload: { code?: unknown } | null = null;
+          try {
+            payload = await response.json() as { code?: unknown };
+          } catch {
+            payload = null;
+          }
+          const businessCode = typeof payload?.code === 'number' ? payload.code : null;
           if (!response.ok) {
-            throw new Error(`Server酱响应状态 ${response.status}`);
+            throw new Error(
+              businessCode === null
+                ? `Server酱响应状态 ${response.status}`
+                : `Server酱响应状态 ${response.status}，业务码 ${businessCode}`,
+            );
+          }
+          if (businessCode === null) {
+            throw new Error('Server酱返回了无效响应');
+          }
+          if (businessCode !== 0) {
+            throw new Error(`Server酱推送失败，业务码 ${businessCode}`);
           }
         },
       },
@@ -265,10 +322,10 @@ export async function sendNotification(
   }
 
   if (config.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
-    const telegramApiBaseUrl = String(config.telegramApiBaseUrl || 'https://api.telegram.org').replace(/\/+$/, '');
+    const telegramApiBaseUrl = stripTrailingSlashes(config.telegramApiBaseUrl || 'https://api.telegram.org');
     const telegramApiUrl = `${telegramApiBaseUrl}/bot${config.telegramBotToken}/sendMessage`;
     const text = buildTelegramText(title, resolvedMessage, level, timeFootnote);
-    const telegramMessageThreadId = Number.parseInt(String(config.telegramMessageThreadId || '').trim(), 10);
+    const telegramMessageThreadId = Number.parseInt(config.telegramMessageThreadId.trim(), 10);
     tasks.push({
       channel: 'telegram',
       run: async () => {
@@ -276,6 +333,7 @@ export async function sendNotification(
           config.telegramUseSystemProxy ? config.systemProxyUrl : null,
           {
             method: 'POST',
+            signal: AbortSignal.timeout(15_000),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               chat_id: config.telegramChatId,
@@ -323,7 +381,8 @@ export async function sendNotification(
     );
   }
 
-  const selectedTasks = options.channels ? tasks.filter((task) => options.channels!.includes(task.channel)) : tasks;
+  const selectedChannels = options.channels;
+  const selectedTasks = selectedChannels ? tasks.filter((task) => selectedChannels.includes(task.channel)) : tasks;
   const unavailable = [...new Set(options.channels || [])].filter((channel) => !selectedTasks.some((task) => task.channel === channel));
   if (selectedTasks.length === 0 && unavailable.length === 0) {
     if (requireChannel || throwOnFailure) {
@@ -335,6 +394,7 @@ export async function sendNotification(
       succeeded: 0,
       failed: 0,
       failedChannels: [],
+      channels: [],
     };
   }
 
@@ -342,11 +402,11 @@ export async function sendNotification(
     try {
       await task.run();
       return { channel: task.channel, ok: true as const, error: '' };
-    } catch (error: any) {
+    } catch (error) {
       return {
         channel: task.channel,
         ok: false as const,
-        error: error?.message || String(error) || 'unknown error',
+        error: `${task.channel}: ${sanitizeNotificationError(error)}`,
       };
     }
   }));
@@ -365,5 +425,21 @@ export async function sendNotification(
     succeeded,
     failed: failedResults.length,
     failedChannels,
+    channels: [...results.map((item) => ({ channel: item.channel, attempted: true, succeeded: item.ok, error: item.ok ? null : item.error })), ...unavailable.map((channel) => ({ channel, attempted: false, succeeded: false, error: '通知渠道未配置或已停用' }))],
   };
+}
+
+function sanitizeNotificationError(error: unknown): string {
+  const message = errorMessage(error, '通知投递失败');
+  const providerCode = message.match(/(企业微信|飞书) Webhook 返回错误 (\d+)/);
+  if (providerCode) return `${providerCode[1]} 返回错误 ${providerCode[2]}`;
+  const httpStatus = message.match(/响应状态 (\d{3})/);
+  const businessCode = message.match(/业务码 (\d+)/);
+  if (httpStatus && businessCode) return `通知渠道响应 HTTP ${httpStatus[1]}（业务码 ${businessCode[1]}）`;
+  if (httpStatus) return `通知渠道响应 HTTP ${httpStatus[1]}`;
+  if (businessCode) return `通知渠道返回业务码 ${businessCode[1]}`;
+  if (/timeout|timed out|ETIMEDOUT/i.test(message)) return '通知渠道连接超时';
+  if (/ECONNREFUSED/.test(message)) return '通知渠道拒绝连接';
+  if (/ENOTFOUND|EAI_AGAIN/.test(message)) return '通知渠道域名解析失败';
+  return '通知渠道投递失败，请检查地址、凭据和服务端状态';
 }

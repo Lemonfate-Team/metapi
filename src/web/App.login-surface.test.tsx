@@ -1,15 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { create, type ReactTestInstance } from 'react-test-renderer';
+import { collectText, renderWithAct } from './test-utils/renderer.js';
 import { Login } from './App.js';
 import { SITE_DOCS_URL, SITE_GITHUB_URL } from './docsLink.js';
 import { BRAND_CONFIG } from '../brand/config.js';
-
-function collectText(node: ReactTestInstance): string {
-  return (node.children || []).map((child) => {
-    if (typeof child === 'string') return child;
-    return collectText(child);
-  }).join('');
-}
 
 describe('Login surface', () => {
   it('uses the site root as the documentation URL', () => {
@@ -21,7 +14,7 @@ describe('Login surface', () => {
   });
 
   it('renders a poster-style hero with a floating admin login panel', () => {
-    const root = create(
+    const root = renderWithAct(
       <Login onLogin={vi.fn()} t={(text) => text} />,
     );
 
@@ -66,7 +59,7 @@ describe('Login surface', () => {
       ));
       const githubLink = root.root.find((node) => (
         node.type === 'a'
-        && node.props.href === SITE_GITHUB_URL
+        && node.props.href === BRAND_CONFIG.links.repository
       ));
 
       expect(organizationLink.props.target).toBe('_blank');

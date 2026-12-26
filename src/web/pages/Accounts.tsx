@@ -4,6 +4,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import CenteredModal from "../components/CenteredModal.js";
 import ResponsiveFilterPanel from "../components/ResponsiveFilterPanel.js";
+import EnabledOnlyToggle from "../components/EnabledOnlyToggle.js";
+import { useStoredBoolean } from "../components/useStoredBoolean.js";
+import { ACCOUNTS_ENABLED_ONLY_STORAGE_KEY } from "../appLocalState.js";
 import ResponsiveFormGrid from "../components/ResponsiveFormGrid.js";
 import ResponsiveBatchActionBar from "../components/ResponsiveBatchActionBar.js";
 import { useToast } from "../components/Toast.js";
@@ -13,6 +16,7 @@ import { useIsMobile } from "../components/useIsMobile.js";
 import DeleteConfirmModal from "../components/DeleteConfirmModal.js";
 import SiteBadgeLink from "../components/SiteBadgeLink.js";
 import AccountModelsModal from "./accounts/AccountModelsModal.js";
+import AccountProxyField from "./accounts/AccountProxyField.js";
 import {
   buildAddAccountPrereqHint,
   buildVerifyFailureHint,
@@ -27,14 +31,14 @@ import {
   clearFocusParams,
   readFocusAccountIntent,
 } from "./helpers/navigationFocus.js";
-import { TokensPanel } from "./Tokens.js";
+import { TokensPanel } from "./tokens/TokensPanel.js";
 import { tr } from "../i18n.js";
 import {
   buildCustomReorderUpdates,
   sortItemsForDisplay,
   type SortMode,
 } from "./helpers/listSorting.js";
-import { shouldIgnoreRowSelectionClick } from "./helpers/rowSelection.js";
+import { shouldIgnoreRowSelectionClick, toggleSelectAllVisible } from "./helpers/rowSelection.js";
 import { SITE_DOCS_URL } from "../docsLink.js";
 import { getSiteInitializationPreset } from "../../shared/siteInitializationPresets.js";
 import { parseBatchApiKeys } from "../../shared/apiKeyBatch.js";
@@ -74,7 +78,7 @@ const ACCOUNT_SEGMENTS: Array<{
 const SITE_SELECT_SEARCH_PLACEHOLDER = "筛选站点（名称 / 平台 / URL）";
 
 function createLoginForm() {
-  return { siteId: 0, username: "", password: "" };
+  return { siteId: 0, username: "", password: "", proxyUrl: "" };
 }
 
 function createTokenForm(credentialMode: "session" | "apikey" = "session") {
@@ -85,6 +89,7 @@ function createTokenForm(credentialMode: "session" | "apikey" = "session") {
     platformUserId: "",
     refreshToken: "",
     tokenExpiresAt: "",
+    proxyUrl: "",
     credentialMode,
     skipModelFetch: false,
   };
@@ -116,6 +121,7 @@ export default function Accounts() {
   const [sites, setSites] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("custom");
+  const [enabledOnly, setEnabledOnly] = useStoredBoolean(ACCOUNTS_ENABLED_ONLY_STORAGE_KEY);
   const [highlightAccountId, setHighlightAccountId] = useState<number | null>(
     null,
   );
@@ -200,9 +206,20 @@ export default function Accounts() {
   });
   const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const focusLookupRef = useRef<{ accountId: number; token: number } | null>(null);
+  const focusLookupSeqRef = useRef(0);
+  const completedFocusKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const lastRebindTargetRef = useRef<any | null>(null);
   const modelModalRequestSeqRef = useRef(0);
   const rebindOperationRef = useRef(0);
+  const tokenVerificationRequestRef = useRef(0);
   const toast = useToast();
   if (rebindTarget) lastRebindTargetRef.current = rebindTarget;
   const activeRebindTarget = rebindTarget || lastRebindTargetRef.current;
@@ -211,13 +228,12 @@ export default function Accounts() {
 
   const load = async (forceRefresh = false) => {
     try {
-      const snapshot = await api.getAccountsSnapshot(
-        forceRefresh ? { refresh: true } : undefined,
-      );
-      const nextAccounts = Array.isArray(snapshot?.accounts)
-        ? snapshot.accounts
-        : [];
-      const nextSites = Array.isArray(snapshot?.sites) ? snapshot.sites : [];
+      const snapshot = await api.getAccountsSnapshot({
+        refresh: forceRefresh,
+        includeOauth: false,
+      });
+      const nextAccounts = snapshot.accounts;
+      const nextSites = snapshot.sites;
       setAccounts(nextAccounts);
       setSites(nextSites);
       setSelectedAccountIds((current) =>
@@ -234,6 +250,13 @@ export default function Accounts() {
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    tokenVerificationRequestRef.current += 1;
+    setVerifyResult(null);
+    setVerifying(false);
+    return () => { tokenVerificationRequestRef.current += 1; };
+  }, [tokenForm.siteId, tokenForm.accessToken, tokenForm.platformUserId, tokenForm.proxyUrl, activeSegment, addMode, showAdd]);
 
   const selectedTokenSite = useMemo(
     () => sites.find((item) => item.id === tokenForm.siteId) || null,
@@ -308,9 +331,15 @@ export default function Accounts() {
   const visibleAccounts = useMemo(() => {
     if (activeSegment === "tokens") return [];
     return sortedAccounts.filter(
-      (account) => resolveAccountCredentialMode(account) === activeSegment,
+      (account) => resolveAccountCredentialMode(account) === activeSegment
+        && (!enabledOnly || (account.status !== "disabled" && account.site?.status !== "disabled")),
     );
-  }, [activeSegment, sortedAccounts]);
+  }, [activeSegment, sortedAccounts, enabledOnly]);
+  useEffect(() => {
+    if (!enabledOnly) return;
+    setSelectedAccountIds((current) => current.filter((id) => accounts.some((account) => account.id === id
+      && account.status !== "disabled" && account.site?.status !== "disabled")));
+  }, [accounts, enabledOnly]);
   const allVisibleAccountsSelected =
     visibleAccounts.length > 0 &&
     visibleAccounts.every((account) => selectedAccountIds.includes(account.id));
@@ -396,7 +425,7 @@ export default function Accounts() {
     if (!loginForm.siteId || !loginForm.username || !loginForm.password) return;
     setSaving(true);
     try {
-      const result = await api.loginAccount(loginForm);
+      const result = await api.loginAccount({ ...loginForm, proxyUrl: loginForm.proxyUrl.trim() || undefined });
       if (result.success) {
         closeAddPanel();
         const msg = result.apiTokenFound
@@ -423,6 +452,7 @@ export default function Accounts() {
       return;
     }
     const credentialMode = activeSegment === "apikey" ? "apikey" : "session";
+    const requestId = ++tokenVerificationRequestRef.current;
     setVerifying(true);
     setVerifyResult(null);
     try {
@@ -433,7 +463,9 @@ export default function Accounts() {
           ? parseInt(tokenForm.platformUserId)
           : undefined,
         credentialMode,
+        proxyUrl: tokenForm.proxyUrl.trim() || undefined,
       });
+      if (tokenVerificationRequestRef.current !== requestId) return;
       setVerifyResult(result);
       if (result.success) {
         if (result.tokenType === "apikey") {
@@ -451,10 +483,11 @@ export default function Accounts() {
         );
       }
     } catch (e: any) {
+      if (tokenVerificationRequestRef.current !== requestId) return;
       toast.error(normalizeVerifyFailureMessage(e?.message));
       setVerifyResult({ success: false, message: e?.message });
     } finally {
-      setVerifying(false);
+      if (tokenVerificationRequestRef.current === requestId) setVerifying(false);
     }
   };
 
@@ -490,6 +523,7 @@ export default function Accounts() {
             : undefined,
         credentialMode,
         skipModelFetch: tokenForm.skipModelFetch,
+        proxyUrl: tokenForm.proxyUrl.trim() || undefined,
       });
       if (result?.batch) {
         closeAddPanel();
@@ -566,46 +600,6 @@ export default function Accounts() {
       if (successMsg) toast.success(successMsg);
     } catch (e: any) {
       toast.error(e.message || "操作失败");
-    } finally {
-      setActionLoading((s) => ({ ...s, [key]: false }));
-      void load(true);
-    }
-  };
-
-  const formatModelSuccess = (refresh: any) => {
-    const models = Array.isArray(refresh?.modelsPreview)
-      ? refresh.modelsPreview
-      : [];
-    const count = Number.isFinite(refresh?.modelCount)
-      ? refresh.modelCount
-      : models.length;
-    if (models.length === 0) return `已获取到模型（共 ${count} 个）`;
-    const preview = models.slice(0, 6).join("、");
-    const suffix = `（共 ${count} 个）`;
-    return `已获取到模型：${preview}${suffix}`;
-  };
-
-  const formatModelFailure = (refresh: any, messageFallback?: string) => {
-    const code = refresh?.errorCode;
-    if (code === "timeout") return "模型获取失败（请求超时）";
-    if (code === "unauthorized") return "模型获取失败，API Key 已无效";
-    if (code === "empty_models") return "模型获取失败：未获取到可用模型";
-    return messageFallback || refresh?.errorMessage || "模型获取失败";
-  };
-
-  const handleCheckModels = async (accountId: number) => {
-    const key = `models-${accountId}`;
-    setActionLoading((s) => ({ ...s, [key]: true }));
-    try {
-      const result = await api.checkModels(accountId);
-      const refresh = result?.refresh;
-      if (!refresh || refresh.status !== "success") {
-        toast.error(formatModelFailure(refresh, result?.message));
-      } else {
-        toast.success(formatModelSuccess(refresh));
-      }
-    } catch (e: any) {
-      toast.error(e.message || "模型获取失败");
     } finally {
       setActionLoading((s) => ({ ...s, [key]: false }));
       void load(true);
@@ -904,7 +898,7 @@ export default function Accounts() {
     direction: "up" | "down",
   ) => {
     const key = `reorder-${account.id}`;
-    const updates = buildCustomReorderUpdates(accounts, account.id, direction);
+    const updates = buildCustomReorderUpdates(accounts, account.id, direction, visibleAccounts.map((item) => item.id));
     if (updates.length === 0) return;
 
     setActionLoading((s) => ({ ...s, [key]: true }));
@@ -932,7 +926,7 @@ export default function Accounts() {
 
   const extractManagedSub2ApiAuth = (account: any) => {
     const parsed = parseAccountExtraConfig(account);
-    const auth = parsed?.sub2apiAuth || {};
+    const auth = parsed.sub2apiAuth || {};
     return {
       refreshToken:
         typeof auth.refreshToken === "string" ? auth.refreshToken : "",
@@ -942,7 +936,7 @@ export default function Accounts() {
 
   const openEditPanel = (account: any) => {
     const managedAuth = extractManagedSub2ApiAuth(account);
-    const proxyUrl = parseAccountExtraConfig(account)?.proxyUrl || "";
+    const proxyUrl = parseAccountExtraConfig(account).proxyUrl || "";
     closeAddPanel();
     setRebindTarget(null);
     setEditingAccount(account);
@@ -1006,20 +1000,9 @@ export default function Accounts() {
     );
   };
 
-  const toggleSelectAllVisibleAccounts = (checked: boolean) => {
-    if (!checked) {
-      setSelectedAccountIds((current) =>
-        current.filter(
-          (id) => !visibleAccounts.some((account) => account.id === id),
-        ),
-      );
-      return;
-    }
-    setSelectedAccountIds((current) =>
-      Array.from(
-        new Set([...current, ...visibleAccounts.map((account) => account.id)]),
-      ),
-    );
+  const selectVisibleAccounts = (checked: boolean) => {
+    const visibleIds = visibleAccounts.map((account) => account.id);
+    setSelectedAccountIds((current) => toggleSelectAllVisible(current, visibleIds, checked));
   };
 
   const toggleAccountDetails = (accountId: number) => {
@@ -1100,7 +1083,7 @@ export default function Accounts() {
 
   const extractPlatformUserId = (account: any): string => {
     const parsed = parseAccountExtraConfig(account);
-    const raw = parsed?.platformUserId;
+    const raw = parsed.platformUserId;
     const value = Number.parseInt(String(raw ?? ""), 10);
     if (Number.isFinite(value) && value > 0) return String(value);
     const guessed = Number.parseInt(
@@ -1250,18 +1233,60 @@ export default function Accounts() {
 
   useEffect(() => {
     const { accountId, openRebind } = readFocusAccountIntent(location.search);
-    if (!accountId || !loaded || activeSegment === "tokens") return;
+    if (!accountId || !loaded || activeSegment === "tokens" || location.pathname === "/oauth") {
+      focusLookupSeqRef.current += 1;
+      focusLookupRef.current = null;
+      return;
+    }
 
+    const focusKey = `${location.key}:${accountId}`;
     const target = visibleAccounts.find((account) => account.id === accountId);
     const row = rowRefs.current.get(accountId);
     const cleanedSearch = clearFocusParams(location.search);
     if (!target || !row) {
-      navigate(
-        { pathname: location.pathname, search: cleanedSearch },
-        { replace: true },
-      );
+      if (focusLookupRef.current?.accountId === accountId || completedFocusKeyRef.current === focusKey) return;
+      const token = focusLookupSeqRef.current + 1;
+      focusLookupSeqRef.current = token;
+      focusLookupRef.current = { accountId, token };
+      const isCurrentOwner = () =>
+        isMountedRef.current
+        && focusLookupSeqRef.current === token
+        && focusLookupRef.current?.accountId === accountId;
+
+      void api.getOAuthConnections({ accountId, limit: 1 })
+        .then((res) => {
+          if (!isCurrentOwner()) return;
+          completedFocusKeyRef.current = focusKey;
+          if (res.items.some((item) => item.accountId === accountId)) {
+            navigate(
+              { pathname: "/oauth", search: `?focusAccountId=${accountId}` },
+              { replace: true },
+            );
+            return;
+          }
+          navigate(
+            { pathname: location.pathname, search: cleanedSearch },
+            { replace: true },
+          );
+        })
+        .catch(() => {
+          if (!isCurrentOwner()) return;
+          completedFocusKeyRef.current = focusKey;
+          navigate(
+            { pathname: location.pathname, search: cleanedSearch },
+            { replace: true },
+          );
+        })
+        .finally(() => {
+          if (focusLookupRef.current?.token === token) {
+            focusLookupRef.current = null;
+          }
+        });
       return;
     }
+
+    focusLookupSeqRef.current += 1;
+    focusLookupRef.current = null;
 
     row.scrollIntoView({ behavior: "smooth", block: "center" });
     setHighlightAccountId(accountId);
@@ -1290,6 +1315,7 @@ export default function Accounts() {
   }, [
     activeSegment,
     loaded,
+    location.key,
     location.pathname,
     location.search,
     navigate,
@@ -1313,9 +1339,15 @@ export default function Accounts() {
   return (
     <div className="animate-fade-in">
       <div className="page-header">
-        <h2 className="page-title">{tr("连接管理")}</h2>
+        <div>
+          <h2 className="page-title">{tr("连接管理")}</h2>
+          {activeSegment !== "tokens" && (
+            <div className="page-subtitle">{tr("OAuth 连接请前往「OAuth 管理」维护。")}</div>
+          )}
+        </div>
         {activeSegment !== "tokens" && (
           <div className="page-actions accounts-page-actions">
+            {!isMobile && <EnabledOnlyToggle checked={enabledOnly} onChange={setEnabledOnly} />}
             {isMobile ? (
               <>
                 <button
@@ -1330,7 +1362,7 @@ export default function Accounts() {
                   type="button"
                   data-testid="accounts-mobile-select-all"
                   onClick={() =>
-                    toggleSelectAllVisibleAccounts(!allVisibleAccountsSelected)
+                    selectVisibleAccounts(!allVisibleAccountsSelected)
                   }
                   className="btn btn-ghost"
                   style={{ border: "1px solid var(--color-border)" }}
@@ -1422,6 +1454,7 @@ export default function Accounts() {
         mobileTitle="连接排序与操作"
         mobileContent={
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <EnabledOnlyToggle checked={enabledOnly} onChange={setEnabledOnly} />
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
                 排序方式
@@ -1536,7 +1569,7 @@ export default function Accounts() {
         loading={
           batchActionLoading ||
           (deleteConfirm?.mode === "single" &&
-            !!actionLoading[`delete-${deleteConfirm?.accountId}`])
+            !!actionLoading[`delete-${deleteConfirm.accountId}`])
         }
         description={
           deleteConfirm?.mode === "single" ? (
@@ -1752,7 +1785,7 @@ export default function Accounts() {
                       </div>
                     </div>
                     <ModernSelect
-                      value={String(tokenForm.siteId || 0)}
+                      value={String(tokenForm.siteId)}
                       onChange={(nextValue) => {
                         const nextSiteId = Number.parseInt(nextValue, 10) || 0;
                         setTokenForm((f) => ({ ...f, siteId: nextSiteId }));
@@ -1762,6 +1795,10 @@ export default function Accounts() {
                       placeholder="选择站点"
                       searchable
                       searchPlaceholder={SITE_SELECT_SEARCH_PLACEHOLDER}
+                    />
+                    <AccountProxyField
+                      value={tokenForm.proxyUrl}
+                      onChange={(proxyUrl) => setTokenForm((current) => ({ ...current, proxyUrl }))}
                     />
                     <input
                       placeholder="连接名称（可选）"
@@ -2065,7 +2102,7 @@ export default function Accounts() {
                         : "输入目标站点的账号密码，将自动登录并获取访问令牌和 API Key"}
                     </div>
                     <ModernSelect
-                      value={String(loginForm.siteId || 0)}
+                      value={String(loginForm.siteId)}
                       onChange={(nextValue) => {
                         const nextSiteId = Number.parseInt(nextValue, 10) || 0;
                         setLoginForm((f) => ({ ...f, siteId: nextSiteId }));
@@ -2074,6 +2111,10 @@ export default function Accounts() {
                       placeholder="选择站点"
                       searchable
                       searchPlaceholder={SITE_SELECT_SEARCH_PLACEHOLDER}
+                    />
+                    <AccountProxyField
+                      value={loginForm.proxyUrl}
+                      onChange={(proxyUrl) => setLoginForm((current) => ({ ...current, proxyUrl }))}
                     />
                     <input
                       placeholder={isSub2ApiLoginSelected ? "邮箱" : "用户名"}
@@ -2198,7 +2239,7 @@ export default function Accounts() {
                   </div>
                 )}
                 <ModernSelect
-                  value={String(tokenForm.siteId || 0)}
+                  value={String(tokenForm.siteId)}
                   onChange={(nextValue) => {
                     const nextSiteId = Number.parseInt(nextValue, 10) || 0;
                     setTokenForm((f) => ({
@@ -2219,6 +2260,10 @@ export default function Accounts() {
                   placeholder="选择站点"
                   searchable
                   searchPlaceholder={SITE_SELECT_SEARCH_PLACEHOLDER}
+                />
+                <AccountProxyField
+                  value={tokenForm.proxyUrl}
+                  onChange={(proxyUrl) => setTokenForm((current) => ({ ...current, proxyUrl }))}
                 />
                 <input
                   placeholder="连接名称（可选）"
@@ -2984,7 +3029,7 @@ export default function Accounts() {
                                 ? "API Key"
                                 : "Session"}
                             </span>
-                            {parseAccountExtraConfig(a)?.proxyUrl && (
+                            {parseAccountExtraConfig(a).proxyUrl && (
                               <span
                                 className="badge badge-info"
                                 style={{ fontSize: 10 }}
@@ -3293,7 +3338,7 @@ export default function Accounts() {
                           type="checkbox"
                           checked={allVisibleAccountsSelected}
                           onChange={(e) =>
-                            toggleSelectAllVisibleAccounts(e.target.checked)
+                            selectVisibleAccounts(e.target.checked)
                           }
                         />
                       </th>
@@ -3353,7 +3398,7 @@ export default function Accounts() {
                                   ? "API Key"
                                   : "Session"}
                               </span>
-                              {parseAccountExtraConfig(a)?.proxyUrl && (
+                              {parseAccountExtraConfig(a).proxyUrl && (
                                 <span
                                   className="badge badge-info"
                                   style={{ fontSize: 10 }}
@@ -3638,12 +3683,12 @@ export default function Accounts() {
                   />
                 </svg>
                 <div className="empty-state-title">
-                  {activeSegment === "apikey"
+                  {enabledOnly ? tr("暂无启用的连接") : activeSegment === "apikey"
                     ? "暂无 API Key 连接"
                     : "暂无 Session 连接"}
                 </div>
                 <div className="empty-state-desc">
-                  {activeSegment === "apikey"
+                  {enabledOnly ? tr('关闭“隐藏已禁用”可查看已禁用项。') : activeSegment === "apikey"
                     ? sites.length > 0
                       ? "请为现有站点补充 API Key 连接"
                       : "请先添加站点，然后为站点补充 API Key 连接"

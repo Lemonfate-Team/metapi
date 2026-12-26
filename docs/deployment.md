@@ -1,9 +1,5 @@
 # 🚢 部署指南
 
-[返回文档中心](./README.md)
-
----
-
 ## 支持的运行方式
 
 | 场景 | 推荐方式 | 对外访问方式 | 数据位置 |
@@ -19,8 +15,12 @@
 
 ## 应用内一键升级
 
-Docker Compose 部署现在可以直接在 **设置 → 更新中心** 完成升级和回滚，
-不需要额外的集群组件或宿主机权限。
+Docker Compose 部署可在 **设置 → 更新中心** 升级和回滚，无需额外的集群组件或宿主机权限。
+
+> **从 Node.js 25 升到 26 LTS 必须[拉取新镜像并重建容器](#升级)。**
+> 1.4.x 旧镜像的更新中心仍可能显示新版本。下载并解压后，旧服务在核对
+> `release.json` 时会报 `NODE_VERSION_MISMATCH`（`release requires Node 26, running Node 25`）。
+> 此时尚未切换版本，也不会请求重启，原服务继续运行。
 
 首次部署时请把两个目录都挂载出来：
 
@@ -34,15 +34,14 @@ services:
       UPDATE_CENTER_RUNTIME_PERSISTENT: "true"
 ```
 
-镜像以 UID/GID `1000:1000` 启动。使用绑定挂载时，先创建 `./data` 和
-`./runtime` 并确保该 UID/GID 可读写。旧容器若以 root 写入过这些目录，先停容器并备份，
-再在部署目录中执行 `sudo chown -R 1000:1000 ./data ./runtime`。
+Runner 和服务默认以 UID/GID `1000:1000` 运行。使用绑定挂载时，先创建 `./data` 和
+`./runtime` 并确保该 UID/GID 可读写。旧卷的处理方式见 [从 1.3.x 升级](#docker-upgrade-13)。
 
 官方发布流程使用 Sigstore 对校验清单签名。应用先核对签名标识和目标 tag，
 再校验对应架构的服务器制品。
 
 `/app/runtime` 保存版本目录、当前/上一版本指针和跨重启事务状态；
-容器重建不会覆盖已经安装的版本。应用只从 Metapi 官方 GitHub Release
+同一 Node 主版本下可复用已安装的版本。应用只从 Metapi 官方 GitHub Release
 下载与当前 Linux `amd64`/`arm64` 匹配的服务器制品，并在切换前完成
 HTTPS、域名、大小、SHA-256、归档、架构和 Node 主版本校验。
 
@@ -68,6 +67,8 @@ HTTPS、域名、大小、SHA-256、归档、架构和 Node 主版本校验。
 后续开发版和正式版都使用独立、固定的 tag 和签名制品。GitHub Latest 与 Docker `latest`
 仅指向已发布的最高正式版；开发版不会覆盖它们。
 
+从源码构建时，`npm run build:web` 按根 `package.json` 的主版本选择管理界面。v1.x 包使用原版管理界面，v2.x 包使用 V2g，两者各自从 `/` 访问，并采用同一份服务端源码和数据库迁移。Docker、独立服务包和桌面包都使用该发行版本的前端构建结果。需要指定版本时，使用对应的完整发布标签。
+
 Docker 镜像默认使用匿名卷。通过 Compose 或 Docker 命令挂载可在容器重建时复用的
 runtime 卷后，设置 `UPDATE_CENTER_RUNTIME_PERSISTENT=true` 声明持久化。
 如果 runtime 目录没有持久化标记、不可写、平台不是 Linux，或架构不在支持
@@ -79,7 +80,7 @@ runtime 卷后，设置 `UPDATE_CENTER_RUNTIME_PERSISTENT=true` 声明持久化�
   <img alt="Deploy on Zeabur" src="https://zeabur.com/button.svg" height="28">
 </a>
 
-点击按钮即可一键部署到 [Zeabur](https://zeabur.com)，无需手动配置 Docker 或服务器。
+点击按钮可部署到 [Zeabur](https://zeabur.com)。仓库中的模板源文件为 [zeabur-template.yaml](https://github.com/cita-777/metapi/blob/main/zeabur-template.yaml)。
 
 模板会自动完成：
 
@@ -100,6 +101,8 @@ runtime 卷后，设置 `UPDATE_CENTER_RUNTIME_PERSISTENT=true` 声明持久化�
 部署完成后，通过 Zeabur 分配的域名访问后台管理面板即可。
 
 ---
+
+<a id="render-deployment"></a>
 
 ## Render 一键部署（免费 24h 运行）
 
@@ -135,7 +138,7 @@ runtime 卷后，设置 `UPDATE_CENTER_RUNTIME_PERSISTENT=true` 声明持久化�
    > ⚠️ 注意：`<HOST>`、`<USERNAME>`、`<PASSWORD>` 从 Connect 面板中获取，**数据库名必须用 `test` 而非默认的 `sys`**。
 
 > [!TIP]
-> 这里只是以TiDB作为示例，你也可以使用其他提供免费额度的云数据库方案（如 Neon、Supabase 等），只需将 `DB_TYPE` 设为对应的 `mysql` 或 `postgres`，并填入正确的连接串即可。什么？你不会其他的？把步骤复制给Gemini问他怎么改。
+> 使用 Neon、Supabase 等其他云数据库时，将 `DB_TYPE` 设为对应的 `mysql` 或 `postgres`，并填写该服务提供的连接串。
 
 ### 步骤 2：部署到 Render
 
@@ -242,8 +245,6 @@ docker run -d --name metapi \
 
 桌面版面向个人电脑本地使用，基本安装与配置流程见 [快速上手 → 桌面版启动](./getting-started.md#方式二-桌面版启动-windows-macos-linux)。
 
-以下是部署相关的补充说明。
-
 ### 桌面版特性
 
 - 内置本地 Metapi 服务，无需手动准备 Node.js 运行环境
@@ -254,16 +255,13 @@ docker run -d --name metapi \
 > 桌面版首次启动时，如果没有显式注入 `AUTH_TOKEN`，管理员登录令牌默认是 `change-me-admin-token`。
 > 这只适合本机初始调试使用，首次登录后应立即修改。
 
-> [!NOTE]
-> 服务器部署不再提供裸 Node.js Release 压缩包，统一推荐 Docker / Docker Compose。
-
 ### 桌面版升级
 
 1. 通过应用内更新提示安装新版本，或从 Releases 下载最新安装包覆盖安装
 2. 用户数据目录会保留，升级后自动继续使用原有数据
 3. 如需排查启动问题，优先查看 `app.getPath('userData')/logs` 下的最新日志
 
-Linux 安装包选择建议：
+### Linux 安装包选择
 
 - Fedora / RHEL / CentOS / openSUSE 优先使用 `.rpm`
 - Debian / Ubuntu / Linux Mint 优先使用 `.deb`
@@ -271,10 +269,7 @@ Linux 安装包选择建议：
 
 ## 本地开发运行（源码调试）
 
-开发、调试或提交 PR 的完整流程见 [快速上手 → 本地开发启动](./getting-started.md#方式三-本地开发启动) 和 [CONTRIBUTING.md](../CONTRIBUTING.md)。
-
-> [!NOTE]
-> 这条路径是开发流程，不是下载 `Release` 包后再手动跑 Node.js 的替代说法。
+开发、调试或提交 PR 的完整流程见 [快速上手 → 本地开发启动](./getting-started.md#方式三-本地开发启动) 和 [CONTRIBUTING.md](https://github.com/cita-777/metapi/blob/main/CONTRIBUTING.md)。
 
 ---
 
@@ -332,16 +327,64 @@ your-domain.com {
 
 ## 升级
 
+### 从 Docker 1.3.x 升级到 1.4+ {#docker-upgrade-13}
+
+先停服，备份数据库、data 和已有的 runtime。保留原数据卷，按上面的示例增加可持久化的
+`/app/runtime`，再更换完整镜像。1Panel 请恢复镜像默认入口和启动命令，Compose 请移除旧的
+`entrypoint:`、`command:` 覆盖。只有包含 #685 修复的镜像才会自动处理以下情况：
+
+- 找不到 `/app/dist/server/db/migrate.js`：面板可能沿用了 1.3.x 的启动命令。新版把程序放在
+  `/app/bootstrap`。入口识别原版 `sh -c "node dist/server/db/migrate.js && node dist/server/index.js"`
+  后直接交给 Runner，由它选版本、检查数据库兼容记录、执行迁移并启动服务。
+- `EACCES` 读写数据库兼容记录或锁：1.3.x 默认以 root 写入。若 1.4 曾用 `user: "0:0"`
+  启动，锁、状态和已安装版本也可能属于 root。先停服备份，移除 `--user` 或 Compose 的
+  `user:`，按默认方式启动一次。入口会尽力将以下位置中属于 root 的条目转给 `1000:1000`：
+  两个默认挂载根目录、data 内配置的 SQLite 库及其辅助文件和上级目录、兼容记录、锁，
+  以及 runtime 中的版本、暂存目录、状态、指针和对应临时文件。
+
+默认卷里其他内容（如 `lost+found`、`@eaDir`、用户备份）不会被改属主或参与预检。
+入口不进入嵌套挂载，不跟随符号链接，也不接管多重硬链接文件或其他 UID 的内容。
+改属主失败只告警，能否继续启动取决于服务用户的实际权限。
+
+从 root 降权时，入口保留非零附加组（`group_add`），并将空的 HOME 或 `/root` 换为
+`/home/node`，供 cosign 写入签名校验缓存。自定义 HOME 会保留，请确保服务用户可写。
+指定非 root 的 Compose `user:` 或 `docker run --user` 时，入口保留该身份并跳过改属主。
+该用户须能读写并进入两个挂载根目录、数据库目录、锁目录、`releases` 和 `staging`，
+能读写 SQLite 文件及 data 中的兼容记录，并能读取 runtime 状态文件和当前版本的程序文件。
+若已安装当前版本且无需复制新版本，`releases` 只读时会告警，但仍可启动；
+安装新版本需要恢复写权限。当前版本的目录只需可读、可进入，旧版本和暂存残留不阻塞启动。
+覆盖入口时也要自行指定非 root 用户。
+根文件系统可只读，但两个卷都需可写，且 runtime 不能以 `noexec` 挂载，否则无法加载原生模块。
+若仍报错，停服备份后按日志中的路径手动授权。下面以绑定挂载的默认 SQLite 文件为例，
+请按实际路径和 UID/GID 替换，先确认不是共享硬链接：
+
 ```bash
-# 拉取最新镜像
-docker compose pull
-
-# 重新启动（数据不受影响）
-docker compose up -d
-
-# 清理旧镜像
-docker image prune -f
+docker compose stop metapi
+sudo chown -h 1000:1000 ./data/hub.db
+sudo chmod u+rw ./data/hub.db
+docker compose pull metapi
+docker compose up -d --force-recreate metapi
+docker compose logs --tail=50 metapi
 ```
+
+命名卷可在停服后用
+`docker compose run --rm --no-deps --user 0:0 --entrypoint chown metapi -h 1000:1000 /app/data/hub.db`
+修改指定文件属主。不要对含有其他应用数据的卷执行递归授权。
+不要删除卷、锁或数据库兼容记录来绕过启动检查。
+
+### 常规升级
+
+先同时备份数据库、`data` 和 `runtime`。若固定了镜像标签，先改用包含 Node.js 26
+的目标版本，保留原有的两个卷挂载，再在 Compose 目录执行：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+首次切换 Node 主版本时，若旧 `current` 无法运行，Runner 使用镜像自带的版本，
+即使应用版本号相同也会替换旧包。旧事务不会续装，旧 Node 包不能用来回滚。
+若提示 `DATABASE_INCOMPATIBLE`，请使用兼容现有数据库的更新镜像，或按下节恢复整套备份。
 
 ## 回滚
 

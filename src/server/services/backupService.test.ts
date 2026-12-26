@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { migrateTestDb } from '../test-fixtures/tempDb.js';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
 
 type DbModule = typeof import('../db/index.js');
@@ -17,18 +15,11 @@ describe('backupService', () => {
   let db: DbModule['db'];
   let schema: DbModule['schema'];
   let backupService: BackupServiceModule;
-  let dataDir = '';
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'metapi-backup-service-'));
-    process.env.DATA_DIR = dataDir;
-
-    await import('../db/migrate.js');
-    const dbModule = await import('../db/index.js');
+    ({ db, schema } = await migrateTestDb());
     const serviceModule = await import('./backupService.js');
 
-    db = dbModule.db;
-    schema = dbModule.schema;
     backupService = serviceModule;
   });
 
@@ -50,10 +41,6 @@ describe('backupService', () => {
     await db.delete(schema.proxyVideoTasks).run();
     await db.delete(schema.events).run();
     await db.delete(schema.settings).run();
-  });
-
-  afterAll(() => {
-    delete process.env.DATA_DIR;
   });
 
   it('exports backup-owned config in v2.1 backups and still roundtrips core connection fields', async () => {
@@ -723,6 +710,8 @@ describe('backupService', () => {
 
     await db.insert(schema.proxyVideoTasks).values({
       publicId: 'video-task-1',
+      ownerType: 'managed_key',
+      ownerId: String(downstreamKey.id),
       upstreamVideoId: 'upstream-video-1',
       siteUrl: site.url,
       tokenValue: account.accessToken,
@@ -1032,8 +1021,39 @@ describe('backupService', () => {
       }),
     ]);
     expect(restoredEvents).toHaveLength(1);
-    expect(restoredProxyVideoTasks).toHaveLength(1);
+    expect(restoredProxyVideoTasks).toEqual([
+      expect.objectContaining({
+        publicId: 'video-task-1',
+        ownerType: 'managed_key',
+        ownerId: String(restoredDownstreamKeys[0].id),
+      }),
+    ]);
     expect(restoredProxyFiles).toHaveLength(1);
+  });
+
+  it('only preserves a local owner ID for the same downstream key during restore', async () => {
+    const original = await db.insert(schema.downstreamApiKeys).values({
+      name: 'Local key',
+      key: 'local-original',
+    }).returning().get();
+    const exported = await backupService.exportBackup('accounts');
+    if (!('accounts' in exported)) throw new Error('Expected an accounts backup');
+    const result = await backupService.importBackup({
+      ...exported,
+      accounts: {
+        ...exported.accounts,
+        downstreamApiKeys: [
+          { id: original.id, name: 'Local key', key: 'replacement' },
+          { id: original.id + 100, name: 'Renamed', key: original.key },
+        ],
+      },
+    });
+
+    expect(result.allImported).toBe(true);
+    const keys = await db.select().from(schema.downstreamApiKeys).all();
+    expect(keys).toHaveLength(2);
+    expect(keys.find((key) => key.key === original.key)?.id).toBe(original.id);
+    expect(keys.find((key) => key.key === 'replacement')?.id).toBeGreaterThan(original.id);
   });
 
   it('keeps importing native v2.0 backups without the new v2.1 config arrays', async () => {
@@ -1112,6 +1132,19 @@ describe('backupService', () => {
     expect(restoredDownstreamKeys).toHaveLength(1);
     expect(restoredDownstreamKeys[0]?.id).toBe(localDownstreamKey.id);
     expect(restoredDownstreamKeys[0]?.key).toBe('local-downstream-key');
+  });
+
+  it('rejects oversized URLs before normalizing an origin or committing any backup section', async () => {
+    const url = 'https://example.org' + '/'.repeat(8192);
+    const timestamp = Date.now();
+    for (const data of [
+      { timestamp, version: '2.0', accounts: { accounts: [{ site_url: url }] } },
+      { timestamp, preferences: { settings: [{ key: 'telegram_api_base_url', value: url }] } },
+    ]) {
+      await expect(backupService.importBackup(data)).rejects.toMatchObject({
+        statusCode: 400, message: expect.stringContaining('8192'), result: { committedSections: [] },
+      });
+    }
   });
 
   it('imports ALL-API-Hub style payload with accounts and preferences', async () => {
@@ -1454,6 +1487,55 @@ describe('backupService', () => {
     }
   });
 
+  it('preserves apikey credential mode when importing a Nodecode ALL-API-Hub V2 account', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockImplementation(async () => {
+      throw new Error('network access should not happen during offline import');
+    });
+
+    try {
+      const payload = {
+        version: '2.0',
+        timestamp: Date.now(),
+        accounts: {
+          accounts: [
+            {
+              id: 'direct-nodecode-account',
+              site_url: 'https://api.nodecode.ai/v1',
+              site_type: 'nodecode',
+              site_name: 'Nodecode Gateway',
+              username: 'nodecode-account',
+              authType: 'access_token',
+              account_info: {
+                username: 'nodecode-account',
+                access_token: 'sk-nc-imported-key',
+              },
+              created_at: '2026-02-05T00:00:00.000Z',
+              updated_at: '2026-02-06T00:00:00.000Z',
+            },
+          ],
+        },
+      } as Record<string, unknown>;
+
+      const result = await backupService.importBackup(payload);
+      expect(result.allImported).toBe(true);
+
+      const sites = await db.select().from(schema.sites).all() as SiteRow[];
+      const accounts = await db.select().from(schema.accounts).all() as AccountRow[];
+      const nodecodeSite = sites.find((row) => row.platform === 'nodecode');
+      const nodecodeAccount = accounts.find((row) => row.siteId === nodecodeSite?.id);
+
+      expect(nodecodeSite?.url).toBe('https://api.nodecode.ai');
+      expect(nodecodeAccount?.accessToken).toBe('');
+      expect(nodecodeAccount?.apiToken).toBe('sk-nc-imported-key');
+      expect(JSON.parse(nodecodeAccount?.extraConfig || '{}')).toMatchObject({
+        credentialMode: 'apikey',
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('backfills oauth columns from extraConfig when importing older backups', async () => {
     const payload = {
       timestamp: Date.now(),
@@ -1778,5 +1860,13 @@ describe('backupService', () => {
       scheduleSpy.mockRestore();
       warnSpy.mockRestore();
     }
+  });
+
+  it('rejects oversized siteApiEndpoints urls in backup validation', async () => {
+    const { validateBackupAccountsSection } = await import('./backupValidation.js');
+    const oversizedUrl = `https://api.example.com/${'a'.repeat(10_000)}`;
+    expect(() => validateBackupAccountsSection({
+      siteApiEndpoints: [{ id: 1, siteId: 1, url: oversizedUrl }],
+    })).toThrow();
   });
 });

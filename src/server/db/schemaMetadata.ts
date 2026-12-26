@@ -41,6 +41,8 @@ function isDateTimeLikeColumn(columnName: string, defaultValue: string | null): 
 
 function isJsonLikeColumn(columnName: string): boolean {
   const normalizedColumn = columnName.toLowerCase();
+  // These snapshots preserve scalar dimensions; source_snapshot is the JSON document.
+  if (normalizedColumn === 'access_type_snapshot' || normalizedColumn === 'platform_snapshot') return false;
   return normalizedColumn.endsWith('_json')
     || normalizedColumn.endsWith('_snapshot')
     || normalizedColumn.includes('mapping')
@@ -136,9 +138,3 @@ export function normalizeLogicalColumnType(input: {
   if (isDateTimeLikeColumn(input.columnName, normalizedDefault)) return 'datetime';
   return 'text';
 }
-
-export const __schemaMetadataTestUtils = {
-  isBooleanLikeColumn,
-  isDateTimeLikeColumn,
-  isJsonLikeColumn,
-};

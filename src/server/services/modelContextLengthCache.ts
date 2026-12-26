@@ -1,3 +1,4 @@
+import { stripTrailingSlashes } from '../../shared/urlNormalization.js';
 /**
  * In-memory cache for model context length metadata.
  *
@@ -18,17 +19,8 @@ function normalizeKey(modelName: string): string {
 }
 
 function normalizeSourceScope(sourceScope?: string): string {
-  const normalized = String(sourceScope || '').trim().toLowerCase();
+  const normalized = sourceScope?.trim().toLowerCase();
   return normalized || DEFAULT_SOURCE_SCOPE;
-}
-
-function getOrCreateScopeCache(sourceScope?: string): Map<string, number> {
-  const scopeKey = normalizeSourceScope(sourceScope);
-  const scopedCache = cache.get(scopeKey);
-  if (scopedCache) return scopedCache;
-  const next = new Map<string, number>();
-  cache.set(scopeKey, next);
-  return next;
 }
 
 function isValidContextLength(value: number): boolean {
@@ -57,7 +49,7 @@ function canonicalizeEndpointUrl(baseUrl: string): string {
       (protocol === 'http:' && url.port === '80')
       || (protocol === 'https:' && url.port === '443');
     const port = !url.port || isDefaultPort ? '' : `:${url.port}`;
-    const pathname = url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, '');
+    const pathname = url.pathname === '/' ? '' : stripTrailingSlashes(url.pathname);
     return `${protocol}//${hostname}${port}${pathname}`;
   } catch {
     return trimmed;
@@ -66,20 +58,6 @@ function canonicalizeEndpointUrl(baseUrl: string): string {
 
 export function buildEndpointModelContextLengthScope(baseUrl: string): string {
   return `endpoint:${normalizeKey(canonicalizeEndpointUrl(baseUrl))}`;
-}
-
-/**
- * Store context length for a single model.
- */
-export function setModelContextLength(
-  modelName: string,
-  contextLength: number,
-  sourceScope?: string,
-): void {
-  const scopedEntry = buildScopedEntryKey(sourceScope, modelName);
-  if (!scopedEntry || !isValidContextLength(contextLength)) return;
-  const [scopeKey, normalizedModelName] = scopedEntry;
-  getOrCreateScopeCache(scopeKey).set(normalizedModelName, Math.round(contextLength));
 }
 
 /**
@@ -114,15 +92,6 @@ export function getModelContextLength(modelName: string, sourceScope?: string): 
   const scopedEntry = buildScopedEntryKey(sourceScope, modelName);
   if (!scopedEntry) return DEFAULT_CONTEXT_LENGTH;
   return cache.get(scopedEntry[0])?.get(scopedEntry[1]) ?? DEFAULT_CONTEXT_LENGTH;
-}
-
-/**
- * Check if a model has an explicit context length in the cache.
- */
-export function hasModelContextLength(modelName: string, sourceScope?: string): boolean {
-  const scopedEntry = buildScopedEntryKey(sourceScope, modelName);
-  if (!scopedEntry) return false;
-  return cache.get(scopedEntry[0])?.has(scopedEntry[1]) ?? false;
 }
 
 /**

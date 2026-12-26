@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type {
   FingerprintCatalogue,
@@ -33,10 +34,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../api.js', () => ({ api: mocks.api }));
-vi.mock('react-dom', async () => {
-  const actual = await vi.importActual<typeof import('react-dom')>('react-dom');
-  return { ...actual, createPortal: (node: unknown) => node };
-});
 vi.mock('../components/useAnimatedVisibility.js', () => ({
   useAnimatedVisibility: (open: boolean) => ({ shouldRender: open, isVisible: open }),
 }));
@@ -180,21 +177,7 @@ const sampleRuns: FingerprintRun[] = [
   makeRun(5, { alert: 'sent', status: 'suspected', streak: 2 }),
 ];
 
-function collectText(node: ReactTestInstance): string {
-  return (node.children || []).map(child => (typeof child === 'string' ? child : collectText(child))).join('');
-}
-
-async function flush() {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
-
 describe('Fingerprint settings center UI', () => {
-  let renderer: ReactTestRenderer | undefined;
-
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.isMobile = false;
@@ -218,27 +201,26 @@ describe('Fingerprint settings center UI', () => {
   });
 
   afterEach(() => {
-    renderer?.unmount();
-    renderer = undefined;
+    cleanup();
   });
 
   async function mountPage() {
-    await act(async () => {
-      renderer = create(
-        <MemoryRouter>
-          <ToastProvider>
-            <Fingerprint />
-          </ToastProvider>
-        </MemoryRouter>,
-      );
+    const view = render(
+      <MemoryRouter>
+        <ToastProvider>
+          <Fingerprint />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('全局检测策略');
     });
-    await flush();
-    return renderer!;
+    return view;
   }
 
   it('renders desktop overview, global policy, effective sources, and alert states without notify links', async () => {
     const view = await mountPage();
-    const text = collectText(view.root);
+    const text = document.body.textContent ?? '';
     expect(text).toContain('全局检测策略');
     expect(text).toContain('Asia/Shanghai');
     expect(text).toContain('覆盖');
@@ -249,47 +231,44 @@ describe('Fingerprint settings center UI', () => {
     expect(text).toContain('历史告警失败');
     expect(text).toContain('历史已发送');
 
-    const links = view.root.findAllByType('a').map(node => node.props.to || node.props.href);
+    const links = Array.from(view.container.querySelectorAll('a')).map(node => node.getAttribute('href'));
     expect(links).not.toContain('/settings/notify');
   });
 
-  it('renders MobileCard and filter sheet trigger in mobile layout', async () => {
+  it('renders mobile target card content and filter sheet trigger in mobile layout', async () => {
     mocks.isMobile = true;
-    const view = await mountPage();
-    expect(view.root.findAllByProps({ className: 'mobile-card' }).length).toBe(1);
-    const buttons = view.root.findAllByType('button').map(b => collectText(b));
-    expect(buttons).toContain('筛选');
+    await mountPage();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.body.textContent).toContain('Primary Site');
+    expect(document.body.textContent).toContain('alpha');
+    expect(screen.getByRole('button', { name: '筛选' })).toBeTruthy();
   });
 
   it('preserves user edits and shows server error when saving global settings fails', async () => {
     mocks.api.updateFingerprintSettings.mockRejectedValueOnce(new Error('请输入有效的五段 Cron 表达式'));
     const view = await mountPage();
 
-    const cronInput = view.root.findAllByType('input').find(node => node.props.placeholder === '0 3 * * *')!;
-    await act(async () => {
-      cronInput.props.onChange({ target: { value: 'bad cron' } });
-    });
+    const cronInput = screen.getByPlaceholderText('0 3 * * *') as HTMLInputElement;
+    fireEvent.change(cronInput, { target: { value: 'bad cron' } });
 
-    const form = view.root.findByType('form');
-    await act(async () => {
-      form.props.onSubmit({ preventDefault: () => {} });
-    });
-    await flush();
+    const form = view.container.querySelector('form')!;
+    fireEvent.submit(form);
 
-    expect(cronInput.props.value).toBe('bad cron');
-    expect(collectText(view.root)).toContain('请输入有效的五段 Cron 表达式');
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('请输入有效的五段 Cron 表达式');
+    });
+    expect(cronInput.value).toBe('bad cron');
   });
 
   it('shows honest catalogue refresh feedback for cached background, loaded, and failed refreshes', async () => {
-    const view = await mountPage();
-    const refreshBtn = () => view.root.findAllByType('button').find(b => collectText(b) === '刷新参考库')!;
+    await mountPage();
+    const refreshBtn = () => screen.getByRole('button', { name: '刷新参考库' });
 
-    // Cached background refresh
-    await act(async () => { refreshBtn().props.onClick(); });
-    await flush();
-    expect(collectText(view.root)).toContain('后台检查更新');
+    fireEvent.click(refreshBtn());
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('后台检查更新');
+    });
 
-    // Newly loaded version
     mocks.api.refreshFingerprintCatalogue.mockResolvedValueOnce({
       outcome: 'loaded',
       message: 'Dubias 参考库已更新到新版本',
@@ -297,12 +276,12 @@ describe('Fingerprint settings center UI', () => {
       status: { ...baseSettings.catalogue, version: '2026-12-22T00:00:00.000Z', modelCount: 3 },
       catalogue: { version: '2026-12-22T00:00:00.000Z', models: [...baseCatalogue.models, { id: 'gamma', displayName: 'Gamma' }] },
     });
-    await act(async () => { refreshBtn().props.onClick(); });
-    await flush();
-    expect(collectText(view.root)).toContain('Dubias 参考库已更新到新版本');
-    expect(collectText(view.root)).toContain('2026-12-22T00:00:00.000Z');
+    fireEvent.click(refreshBtn());
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('Dubias 参考库已更新到新版本');
+      expect(document.body.textContent).toContain('2026-12-22T00:00:00.000Z');
+    });
 
-    // Failed refresh keeps old cached version visible
     mocks.api.getFingerprintSettings.mockResolvedValueOnce({
       ...baseSettings,
       catalogue: { ...baseSettings.catalogue, status: 'error', version: '2026-12-22T00:00:00.000Z', modelCount: 3, cached: true },
@@ -310,46 +289,39 @@ describe('Fingerprint settings center UI', () => {
     mocks.api.refreshFingerprintCatalogue.mockRejectedValueOnce(
       new Error('刷新 Dubias 参考库失败，请检查网络或本地缓存；当前仍可继续使用已有本地缓存'),
     );
-    await act(async () => { refreshBtn().props.onClick(); });
-    await flush();
-    const text = collectText(view.root);
-    expect(text).toContain('刷新 Dubias 参考库失败');
-    expect(text).toContain('2026-12-22T00:00:00.000Z');
+    fireEvent.click(refreshBtn());
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('刷新 Dubias 参考库失败');
+      expect(document.body.textContent).toContain('2026-12-22T00:00:00.000Z');
+    });
   });
 
   it('supports target override reset to null, shows cost notice, and preserves input on save error', async () => {
     mocks.api.updateFingerprintTarget.mockRejectedValueOnce(new Error('样本数覆盖必须是 1–3 的整数'));
-    const view = await mountPage();
+    await mountPage();
 
-    const editBtn = view.root.findAllByType('button').find(b => collectText(b) === '编辑')!;
-    await act(async () => { editBtn.props.onClick(); });
-    await flush();
-
-    // Cost prompt reflects effective sampleCount = 2
-    expect(collectText(view.root)).toContain('预计每轮最多发送 2 次上游请求');
-    expect(collectText(view.root)).toContain('少于 3 个样本无法计算校准置信度');
-
-    // Reset sample count override to inherit global (empty -> null)
-    const resetButtons = view.root.findAllByType('button').filter(b => collectText(b) === '恢复继承');
-    expect(resetButtons.length).toBeGreaterThanOrEqual(2);
-    await act(async () => { resetButtons[0].props.onClick(); });
-
-    const noteTextarea = view.root.findByType('textarea');
-    await act(async () => {
-      noteTextarea.props.onChange({ target: { value: 'edited-note' } });
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('预计每轮最多发送 2 次上游请求');
+      expect(document.body.textContent).toContain('少于 3 个样本无法计算校准置信度');
     });
 
-    const saveBtn = view.root.findAllByType('button').find(b => collectText(b) === '保存')!;
-    await act(async () => { saveBtn.props.onClick(); });
-    await flush();
+    const resetButtons = screen.getAllByRole('button', { name: '恢复继承' });
+    expect(resetButtons.length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(resetButtons[0]);
 
-    expect(mocks.api.updateFingerprintTarget).toHaveBeenCalledWith(1, expect.objectContaining({
-      sampleCountOverride: null,
-      note: 'edited-note',
-    }));
-    // Modal stays open & preserves input on failure
-    expect(view.root.findByType('textarea').props.value).toBe('edited-note');
-    expect(collectText(view.root)).toContain('样本数覆盖必须是 1–3 的整数');
+    const noteTextarea = document.querySelector('textarea') as HTMLTextAreaElement;
+    fireEvent.change(noteTextarea, { target: { value: 'edited-note' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      expect(mocks.api.updateFingerprintTarget).toHaveBeenCalledWith(1, expect.objectContaining({
+        sampleCountOverride: null,
+        note: 'edited-note',
+      }));
+      expect(document.body.textContent).toContain('样本数覆盖必须是 1–3 的整数');
+    });
+    expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toBe('edited-note');
   });
 
   it('translates fingerprint UI and server strings cleanly into strict English', () => {
@@ -395,25 +367,19 @@ describe('Fingerprint settings center UI', () => {
   it('allows configuring global protocol, reasoning effort, service tier, and sampling toggles', async () => {
     const view = await mountPage();
 
-    const geminiBtn = view.root.findAllByType('button').find(b => collectText(b) === 'Gemini API')!;
-    const highChip = view.root.findAllByType('button').find(b => collectText(b) === 'high')!;
-    const fastBtn = view.root.findAllByType('button').find(b => collectText(b) === 'Fast')!;
-    await act(async () => {
-      geminiBtn.props.onClick();
-      highChip.props.onClick();
-      fastBtn.props.onClick();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gemini API' }));
+    fireEvent.click(screen.getByRole('button', { name: 'high' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fast' }));
 
-    const form = view.root.findByType('form');
-    await act(async () => {
-      form.props.onSubmit({ preventDefault: () => {} });
-    });
-    await flush();
+    const form = view.container.querySelector('form')!;
+    fireEvent.submit(form);
 
-    expect(mocks.api.updateFingerprintSettings).toHaveBeenCalledWith(expect.objectContaining({
-      apiProtocol: 'gemini',
-      reasoningEffort: 'high',
-      serviceTier: 'fast',
-    }));
+    await waitFor(() => {
+      expect(mocks.api.updateFingerprintSettings).toHaveBeenCalledWith(expect.objectContaining({
+        apiProtocol: 'gemini',
+        reasoningEffort: 'high',
+        serviceTier: 'fast',
+      }));
+    });
   });
 });

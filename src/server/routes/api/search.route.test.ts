@@ -1,9 +1,6 @@
-import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { mkdtempSync } from 'node:fs';
-import { eq } from 'drizzle-orm';
+import { createRouteApp, migrateTestDb } from '../../test-fixtures/tempDb.js';
+import type { FastifyInstance } from 'fastify';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mergeAccountExtraConfig } from '../../services/accountExtraConfig.js';
 
 type DbModule = typeof import('../../db/index.js');
@@ -12,20 +9,12 @@ describe('search routes', () => {
   let app: FastifyInstance;
   let db: DbModule['db'];
   let schema: DbModule['schema'];
-  let dataDir = '';
 
   beforeAll(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'metapi-search-route-'));
-    process.env.DATA_DIR = dataDir;
-
-    await import('../../db/migrate.js');
-    const dbModule = await import('../../db/index.js');
+    ({ db, schema } = await migrateTestDb());
     const routesModule = await import('./search.js');
-    db = dbModule.db;
-    schema = dbModule.schema;
 
-    app = Fastify();
-    await app.register(routesModule.searchRoutes);
+    app = await createRouteApp(routesModule.searchRoutes);
   });
 
   beforeEach(async () => {
@@ -38,11 +27,6 @@ describe('search routes', () => {
     await db.delete(schema.proxyLogs).run();
     await db.delete(schema.accounts).run();
     await db.delete(schema.sites).run();
-  });
-
-  afterAll(async () => {
-    await app.close();
-    delete process.env.DATA_DIR;
   });
 
   it('returns apikey connections and account tokens for global search', async () => {
@@ -100,6 +84,24 @@ describe('search routes', () => {
         }),
       ],
     });
+  });
+
+  it('identifies structured and legacy OAuth results for navigation', async () => {
+    const site = await db.insert(schema.sites).values({
+      name: 'Mixed', url: 'https://mixed.example.com', platform: 'new-api',
+    }).returning().get();
+    const base = { siteId: site.id, accessToken: 'fixture' };
+    await db.insert(schema.accounts).values([
+      { ...base, username: 'regular' },
+      { ...base, username: 'structured', oauthProvider: 'codex' },
+      { ...base, username: 'legacy', extraConfig: JSON.stringify({ oauth: { provider: 'codex' } }) },
+    ]).run();
+    const response = await app.inject({ method: 'POST', url: '/api/search', payload: { query: 'Mixed' } });
+    expect(response.json().accounts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ username: 'regular', isOauth: false }),
+      expect.objectContaining({ username: 'structured', isOauth: true }),
+      expect.objectContaining({ username: 'legacy', isOauth: true }),
+    ]));
   });
 
   it('finds apikey accounts by the API Key display label', async () => {
