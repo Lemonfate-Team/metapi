@@ -11,10 +11,8 @@ import config from './config';
 let directory: string | undefined;
 afterEach(() => { if (directory) rmSync(directory, { recursive: true, force: true }); directory = undefined; });
 describe('Website localization', () => {
-  it('defaults to English and offers a complete Chinese locale', () => {
-    expect(config.lang).toBe('en');
-    expect(config.locales?.root.lang).toBe('en');
-    expect(config.locales?.zh.lang).toBe('zh-CN');
+  it('uses Chinese as the brand docs locale and keeps locale dictionaries in sync', () => {
+    expect(config.lang).toBe('zh-CN');
     expect(Object.keys(english).sort()).toEqual(Object.keys(chinese).sort());
     for (const value of Object.values(english)) {
       expect(value.trim()).not.toBe('');

@@ -32,13 +32,13 @@ describe('管理端默认语言与偏好', () => {
   const mount = () => act(() => { root = create(<I18nProvider><LanguageProbe /></I18nProvider>); });
   const button = () => root!.root.findByType('button');
 
-  it.each([undefined, 'invalid'])('中文浏览器在没有有效偏好 %s 时也默认英文', (preference) => {
+  it.each([undefined, 'invalid'])('在没有有效偏好 %s 时默认使用中文（Lemonfate 品牌默认）', (preference) => {
     if (preference) stored.set('app_language', preference);
     mount();
-    expect(button().props['data-language']).toBe('en');
-    expect(button().props['data-runtime']).toBe('Sign In');
-    expect(button().children).toEqual(['Sign In']);
-    expect(setAttribute).toHaveBeenLastCalledWith('lang', 'en');
+    expect(button().props['data-language']).toBe('zh');
+    expect(button().props['data-runtime']).toBe('登录');
+    expect(button().children).toEqual(['登录']);
+    expect(setAttribute).toHaveBeenLastCalledWith('lang', 'zh-CN');
   });
 
   it.each(['zh', 'en'])('保留已保存的 %s 语言选择', (preference) => {
@@ -48,16 +48,16 @@ describe('管理端默认语言与偏好', () => {
     expect(setAttribute).toHaveBeenLastCalledWith('lang', preference === 'zh' ? 'zh-CN' : 'en');
   });
 
-  it('手动切换中文后再次打开仍为中文，也可切回英文', () => {
+  it('手动切换英文后再次打开仍为英文，也可切回中文', () => {
     mount();
-    act(() => button().props.onClick());
-    expect(stored.get('app_language')).toBe('zh');
-    expect(button().children).toEqual(['登录']);
-    act(() => root!.unmount());
-    mount();
-    expect(button().props['data-language']).toBe('zh');
     act(() => button().props.onClick());
     expect(stored.get('app_language')).toBe('en');
     expect(button().children).toEqual(['Sign In']);
+    act(() => root!.unmount());
+    mount();
+    expect(button().props['data-language']).toBe('en');
+    act(() => button().props.onClick());
+    expect(stored.get('app_language')).toBe('zh');
+    expect(button().children).toEqual(['登录']);
   });
 });

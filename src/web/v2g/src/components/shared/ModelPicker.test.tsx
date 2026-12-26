@@ -38,7 +38,7 @@ it('reuses the parent catalog during initial loading, resolution and invalidatio
   let resolve!: (value: ModelsMarketplaceResponse) => void;
   const load = vi.spyOn(api, 'getModelsMarketplace').mockImplementation(() => new Promise((accept) => { resolve = accept; }));
   render(<StrictMode><I18nProvider><ParentCatalog /></I18nProvider></StrictMode>);
-  expect(screen.getByRole('combobox', { name: 'Select Model' })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: '选择目标模型' })).toBeTruthy();
   await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
   await act(async () => resolve(catalog));
   expect(load).toHaveBeenCalledTimes(1);
@@ -65,7 +65,7 @@ it('账号数使用完整单复数模板，切换语言时刷新副标题并保�
   const input = screen.getByRole('combobox');
   const english = ['0 accounts', '1 account', '2 accounts'];
   const chinese = ['0 个账号', '1 个账号', '2 个账号'];
-  for (const [step, expected] of [english, chinese, english].entries()) {
+  for (const [step, expected] of [chinese, english, chinese].entries()) {
     if (step > 0) {
       fireEvent.keyDown(input, { key: 'Escape' });
       fireEvent.click(await screen.findByRole('button', { name: 'toggle' }));

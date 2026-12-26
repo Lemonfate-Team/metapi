@@ -6,6 +6,7 @@ import {
   type FingerprintSample,
   type FingerprintServiceTier,
 } from '../../../shared/fingerprint.js';
+import { stripTrailingSlashes } from '../../../shared/urlNormalization.js';
 import { readRuntimeResponseText } from '../../proxy-core/executors/types.js';
 import { buildUpstreamUrl, type UpstreamEndpoint } from '../../proxy-core/orchestration/upstreamRequest.js';
 import { collectResponsesFinalPayloadFromSseText, looksLikeResponsesSseText } from '../../proxy-core/runtime/responsesSseFinal.js';
@@ -135,7 +136,7 @@ function deleteHeaderCaseInsensitive(headers: Record<string, string>, name: stri
 export function normalizeGeminiBaseUrl(baseUrl: string): string {
   try {
     const parsed = new URL(baseUrl);
-    let pathname = parsed.pathname.replace(/\/+$/, '');
+    let pathname = stripTrailingSlashes(parsed.pathname);
     pathname = pathname
       .replace(/\/(?:api\/)?v\d+(?:beta)?\/openai$/i, '')
       .replace(/\/openai$/i, '')
@@ -143,10 +144,9 @@ export function normalizeGeminiBaseUrl(baseUrl: string): string {
       .replace(/\/models$/i, '')
       .replace(/\/(?:api\/)?v\d+(?:beta)?$/i, '');
     parsed.pathname = pathname || '/';
-    return parsed.href.replace(/\/+$/, '');
+    return stripTrailingSlashes(parsed.href);
   } catch {
-    return baseUrl
-      .replace(/\/+$/, '')
+    return stripTrailingSlashes(baseUrl)
       .replace(/\/(?:api\/)?v\d+(?:beta)?\/openai$/i, '')
       .replace(/\/openai$/i, '')
       .replace(/\/(?:api\/)?v\d+(?:beta)?\/models$/i, '')
